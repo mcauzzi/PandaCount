@@ -677,6 +677,10 @@ section + .card {
   flex: 1;
 }
 
+.install {
+  margin-block-end: var(--space-3);
+}
+
 .fab:disabled {
   border: 0;
   opacity: 0.5;

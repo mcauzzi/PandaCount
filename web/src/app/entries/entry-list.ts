@@ -8,6 +8,7 @@ import { OfflineStore } from '../core/offline-store';
 import { GroupSession } from '../core/session';
 import { inputChecked, inputValue } from '../core/ui';
 import { Icon, type IconName } from '../shared/icon';
+import { InstallCard } from '../shared/install-card';
 import { DayPipe, MoneyPipe, MonthPipe } from '../shared/pipes';
 
 const PAGE_SIZE = 100;
@@ -43,8 +44,9 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
 @Component({
   selector: 'app-entry-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, MoneyPipe, MonthPipe, DayPipe],
+  imports: [RouterLink, Icon, MoneyPipe, MonthPipe, DayPipe, InstallCard],
   template: `
+    <app-install-card />
     @if (selfBalance(); as b) {
       <a class="summary" routerLink="/saldi" [class.summary--positive]="b.balanceCents > 0" [class.summary--negative]="b.balanceCents < 0">
         <span class="summary__label">Il tuo saldo</span>

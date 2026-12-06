@@ -14,6 +14,7 @@ import { provideServiceWorker } from '@angular/service-worker';
 import { NEVER } from 'rxjs';
 import { routes } from './app.routes';
 import { type LinkFragment, watchLinkFragments } from './core/device-groups';
+import { InstallPrompt } from './core/install-prompt';
 import { SW_SCRIPT, registerServiceWorker } from './core/sw-register';
 
 /**
@@ -61,8 +62,9 @@ function linkWatcher(): void {
   inject(DestroyRef).onDestroy(() => sub.unsubscribe());
 }
 
-/** Solo in produzione: registra il service worker. */
+/** PWA: ascolta subito `beforeinstallprompt` (arriva presto) e, solo in produzione, registra il service worker. */
 function pwaSetup(): void {
+  inject(InstallPrompt);
   if (!isDevMode()) registerServiceWorker();
 }
 
