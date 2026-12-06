@@ -220,7 +220,8 @@ PWA (`offline.e2e.ts`: app aperta senza rete con movimenti e saldi dell'ultima s
 disattivate, ritorno online, gruppi separati e pulizia alla rimozione e al 401, avviso di versione nuova,
 nessuna risposta di `/api` in Cache Storage) e nomi protetti (`member-keys.e2e.ts`: proteggere il nome,
 secondo dispositivo rifiutato, link personale aperto e incollato, link già usato, reset dall'amministrazione,
-gruppo archiviato, rimozione dal dispositivo).
+gruppo archiviato, rimozione dal dispositivo, risposta persa mentre si registra la chiave, link personale
+aperto su un dispositivo con una chiave che non vale più).
 Ogni test fallisce con errori di console, eccezioni non gestite o violazioni della CSP. Gira contro l'API in
 ambiente Production che serve la build (in CI nel job `e2e`):
 

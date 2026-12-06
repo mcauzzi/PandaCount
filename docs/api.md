@@ -40,6 +40,8 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
 - `403` con `code` nel `ProblemDetails` per i nomi protetti: `member_key_required` (manca la chiave),
   `member_key_invalid` (chiave sbagliata o non più valida: il client la elimina e torna a "Chi sei?"),
   `member_protected` (rinomina/archivia/elimina di un membro protetto da parte di altri).
+  Le chiavi sbagliate contano tra i tentativi falliti: oltre il limite la risposta è `429` con `Retry-After`
+  e lo stesso `code` `member_key_invalid` (per il client vale come il `403`: la chiave va eliminata).
 
 ## Endpoint
 
@@ -76,6 +78,9 @@ Regole di `POST /api/members/{id}/keys`:
 
 - La chiave nuova la genera il client (32 byte casuali, base64url senza padding: 43 caratteri) e va
   nell'header **`X-PandaCount-New-Member-Key`**, non nel corpo. Il server ne salva solo l'hash SHA-256.
+- La richiesta si può ripetere: se la stessa chiave è già registrata per quel membro la risposta è `200`,
+  anche quando il link personale usato la prima volta è ormai consumato. Il client salva la chiave prima di
+  mandarla e, se la risposta si perde, riprova con la stessa.
 - **Nome non protetto**: basta il token del gruppo ("primo che arriva"). `409` se il membro è archiviato.
 - **Nome già protetto**: serve una chiave valida del membro (`X-PandaCount-Member` + `X-PandaCount-Member-Key`),
   oppure la chiave di un **link personale** in `X-PandaCount-Member-Key` **senza** `X-PandaCount-Member`:

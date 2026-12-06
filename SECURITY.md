@@ -52,15 +52,25 @@ niente account, niente cookie.
 - Il dispositivo genera una chiave casuale da 256 bit (`crypto.getRandomValues`, base64url) e la manda al
   server una sola volta, nell'header `X-PandaCount-New-Member-Key`. Il server ne salva solo l'hash SHA-256
   (tabella `member_keys`), come per il token del gruppo. La chiave la genera il client, non il server: così
-  non compare mai in una risposta, e una richiesta ripetuta dopo una risposta persa è idempotente.
+  non compare mai in una risposta, e una richiesta ripetuta dopo una risposta persa è idempotente. Per
+  questo il client salva la chiave in `localStorage` come «in attesa» *prima* di mandarla: se il server la
+  registra ma la risposta si perde, il tentativo successivo (o la prossima apertura dell'app) riusa la stessa
+  chiave, invece di lasciare il nome protetto da una chiave che nessuno ha. Vale anche per il link personale:
+  consumato il link, lo stesso dispositivo completa il riscatto ripresentando la stessa chiave nuova.
 - Con almeno una chiave di dispositivo il nome è protetto: `X-PandaCount-Member` con quel membro vale solo
   insieme a `X-PandaCount-Member-Key`. Il confronto è sugli hash, a tempo costante, su tutte le chiavi del
   membro. Senza chiave: `403` con `code` `member_key_required`; chiave sbagliata o non più valida: `403`
   con `code` `member_key_invalid`. Le chiavi sbagliate contano tra i tentativi falliti per IP, come i token
-  sbagliati (poi `429`); la chiave giusta passa sempre.
+  sbagliati (poi `429`); la chiave giusta passa sempre. Anche quel `429` porta il `code`
+  `member_key_invalid`: un dispositivo tolto dall'elenco fa più richieste insieme con la chiave vecchia e
+  può superare il limite da solo, e deve capire da qualunque risposta che la chiave va eliminata (da lì in
+  poi non la manda più). Il limite resta: frena chi prova chiavi a caso e chi abusa dell'endpoint. Il `code`
+  nel `429` non rivela nulla in più, perché una chiave valida non riceve mai un `429` da questo controllo:
+  già lo stato dice che quella presentata non lo è.
 - La chiave sta in `localStorage` accanto al token del gruppo e viaggia solo in header: mai in un URL, nei
   log, nei corpi delle richieste o in Cache Storage (le chiamate a `/api` non passano dal service worker).
-  Si elimina con «Rimuovi questo gruppo dal dispositivo» e quando il server la rifiuta.
+  Si elimina con «Rimuovi questo gruppo dal dispositivo» e quando il server rifiuta proprio quella chiave
+  (non per il rifiuto di una richiesta partita prima, senza chiave o con una chiave diversa).
 - Il **link personale** (`/g#<token>.<id membro>.<chiave>`) sta nel fragment, come il link del gruppo: non
   arriva al server né nel `Referer`, e l'app lo toglie subito dalla barra. La chiave che contiene non è
   quella di un dispositivo: è monouso, scade dopo 7 giorni, e serve solo a far registrare al dispositivo
