@@ -66,6 +66,9 @@ public sealed class AdminService(
         // Nello storico finisce solo il fatto, mai il token né il suo hash.
         audit.AddFor(group.Id, AuditAction.TokenRotated, AuditEntityType.Group, group.Id.ToString(), null, null);
         await db.SaveChangesAsync(ct);
+        // I link personali non ancora usati contenevano il link vecchio: non servono più. Le chiavi dei dispositivi
+        // restano: chi apre il link nuovo su un dispositivo già protetto ritrova il proprio nome.
+        await db.MemberKeys.IgnoreQueryFilters().Where(k => k.GroupId == id && k.Kind == MemberKeyKind.Link).ExecuteDeleteAsync(ct);
         logger.LogInformation("Amministrazione: rigenerato il link del gruppo {GroupId}.", group.Id);
         return Link(token);
     }
@@ -104,6 +107,7 @@ public sealed class AdminService(
         await db.AuditEvents.IgnoreQueryFilters().Where(a => a.GroupId == id).ExecuteDeleteAsync(ct);
         await db.EntryShares.IgnoreQueryFilters().Where(s => s.Entry!.GroupId == id).ExecuteDeleteAsync(ct);
         await db.Entries.IgnoreQueryFilters().Where(e => e.GroupId == id).ExecuteDeleteAsync(ct);
+        await db.MemberKeys.IgnoreQueryFilters().Where(k => k.GroupId == id).ExecuteDeleteAsync(ct);
         await db.Members.IgnoreQueryFilters().Where(m => m.GroupId == id).ExecuteDeleteAsync(ct);
         await db.Groups.Where(g => g.Id == id).ExecuteDeleteAsync(ct);
         await tx.CommitAsync(ct);
