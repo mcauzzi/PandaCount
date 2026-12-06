@@ -125,12 +125,20 @@ export class LinkEntryPage {
    * (link già usato o scaduto) il gruppo resta aperto e si va a "Chi sei?" con la spiegazione.
    */
   private async enterAs(groupId: string, token: string, personal: NonNullable<LinkFragment['personal']>): Promise<void> {
-    const saved = this.devices.groups().find((g) => g.groupId === groupId);
+    const group = { groupId, token };
+    const existing = memberKeyOf(this.devices.groups().find((g) => g.groupId === groupId), personal.memberId);
     let notice = '';
-    // Con la chiave di quel nome già su questo dispositivo (link riaperto) non serve registrarne un'altra.
-    if (saved && memberKeyOf(saved, personal.memberId) === null) {
+    // Con la chiave di quel nome già su questo dispositivo (link riaperto) non serve registrarne un'altra, e
+    // il link resta buono per un altro dispositivo. Ma solo se il server la accetta ancora: una chiave
+    // azzerata o rimossa si elimina e si passa al link.
+    let usable = false;
+    if (existing) {
+      usable = await this.memberKeys.accepts(group, personal.memberId, existing);
+      if (!usable) this.devices.setMemberKey(groupId, personal.memberId, null);
+    }
+    if (!usable) {
       try {
-        await this.memberKeys.redeem({ groupId, token }, personal);
+        await this.memberKeys.redeem(group, personal);
       } catch (e) {
         if (!(e instanceof ApiError) || e.status === 0 || e.status === 429 || e.status >= 500) throw e;
         notice =
@@ -147,7 +155,10 @@ export class LinkEntryPage {
       return;
     }
     await this.session.refresh().catch(() => undefined);
-    await this.router.navigateByUrl('/movimenti', { replaceUrl: true });
+    // Il server può aver rifiutato il nome proprio adesso: in quel caso "Chi sei?" spiega perché.
+    const entered = this.session.memberId() === personal.memberId;
+    await this.router.navigateByUrl(entered ? '/movimenti' : '/chi-sei', { replaceUrl: true });
+    if (!entered) return;
     const name = this.session.self()?.name;
     this.toasts.show(name ? `Su questo dispositivo adesso sei «${name}».` : 'Link personale aperto.', 'success');
   }
