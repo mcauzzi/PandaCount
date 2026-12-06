@@ -96,7 +96,8 @@ public sealed class FailedAccessLimiter : IDisposable
 /// L'header facoltativo <c>X-PandaCount-Member</c> indica il membro scelto in "Chi sei?". Se quel membro ha il
 /// nome protetto, l'header vale solo insieme a <c>X-PandaCount-Member-Key</c> con una sua chiave di dispositivo
 /// (se ne confronta l'hash SHA-256, a tempo costante); altrimenti la richiesta è rifiutata con 403 e un <c>code</c>.
-/// Una chiave sbagliata conta tra i tentativi falliti, come un token sbagliato.
+/// Una chiave sbagliata conta tra i tentativi falliti, come un token sbagliato; oltre il limite il 429 porta
+/// lo stesso <c>code</c> del 403.
 /// </summary>
 public sealed class AccessTokenMiddleware(RequestDelegate next)
 {
@@ -228,8 +229,13 @@ public sealed class AccessTokenMiddleware(RequestDelegate next)
                 && !limiter.TryRegisterFailure(FailedAccessLimiter.PartitionKey(http.Connection.RemoteIpAddress), out var retryAfter))
             {
                 http.Response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+                // Anche oltre il limite la risposta porta il code: un dispositivo con una chiave non più valida
+                // (dispositivo rimosso) fa più richieste insieme e deve capire dalla prima risposta che arriva,
+                // qualunque sia, che la chiave va eliminata. Non rivela nulla in più: una chiave valida passa
+                // sempre, quindi anche il 429 dice già che questa non lo è.
                 await WriteProblem(http, problems, StatusCodes.Status429TooManyRequests,
-                    "Troppi tentativi con una chiave non valida. Riprova tra un minuto.");
+                    "Troppi tentativi con una chiave non valida. Riprova tra un minuto.",
+                    ProblemCodes.MemberKeyInvalid);
                 return false;
             }
             await WriteProblem(http, problems, StatusCodes.Status403Forbidden,

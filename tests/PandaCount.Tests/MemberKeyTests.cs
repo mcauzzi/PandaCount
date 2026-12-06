@@ -258,6 +258,33 @@ public class MemberKeyTests
     }
 
     [Fact]
+    public async Task Removed_device_gets_the_key_code_even_when_its_parallel_requests_exceed_the_limit()
+    {
+        await using var app = new TestApp(new() { ["Access:FailedAttemptsPerMinute"] = "3" });
+        var g = await app.CreateGroupAsync();
+        var anna = await g.AddMemberAsync("Anna");
+        var phone = await ProtectAsync(g, anna.Id);
+        var tablet = NewKey();
+        Assert.Equal(HttpStatusCode.Created, (await As(g, anna.Id, phone).SendAsync(RegisterRequest(anna.Id, tablet))).StatusCode);
+        var keys = (await As(g, anna.Id, phone).GetFromJsonAsync<List<MemberKeyDto>>($"/api/members/{anna.Id}/keys"))!;
+        (await As(g, anna.Id, phone).DeleteAsync($"/api/members/{anna.Id}/keys/{keys.Single(k => !k.IsCurrent).Id}")).EnsureSuccessStatusCode();
+
+        // Il tablet, tolto dall'elenco, apre l'app: più richieste insieme con la chiave che non vale più.
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => As(g, anna.Id, tablet).GetAsync("/api/me")));
+        Assert.Equal(3, responses.Count(r => r.StatusCode == HttpStatusCode.Forbidden));
+        Assert.Equal(5, responses.Count(r => r.StatusCode == HttpStatusCode.TooManyRequests));
+        // Qualunque risposta arrivi per prima dice al dispositivo che la chiave va eliminata: anche il 429.
+        foreach (var r in responses)
+        {
+            Assert.Equal(ProblemCodes.MemberKeyInvalid, await CodeAsync(r));
+            if (r.StatusCode == HttpStatusCode.TooManyRequests) Assert.NotNull(r.Headers.RetryAfter);
+        }
+        // Senza chiave (come fa il dispositivo dopo averla eliminata) il limite non c'entra più.
+        await AssertForbiddenAsync(await g.Client(anna.Id).GetAsync("/api/me"), ProblemCodes.MemberKeyRequired);
+        Assert.Equal(HttpStatusCode.OK, (await g.Client().GetAsync("/api/me")).StatusCode);
+    }
+
+    [Fact]
     public async Task A_key_for_a_name_that_is_not_protected_is_rejected_without_consuming_attempts()
     {
         await using var app = new TestApp(new() { ["Access:FailedAttemptsPerMinute"] = "2" });
@@ -580,6 +607,35 @@ public class MemberKeyTests
         await AssertForbiddenAsync(await g2.Client(anna.Id).GetAsync("/api/me"), ProblemCodes.MemberKeyRequired);
         Assert.Equal(0L, await ScalarAsync<long>(app, "SELECT count(*) FROM member_keys WHERE kind = 'link'"));
         Assert.Equal(1L, await ScalarAsync<long>(app, "SELECT count(*) FROM member_keys WHERE kind = 'device'"));
+    }
+
+    [Fact]
+    public async Task Rotating_the_group_link_is_atomic_with_dropping_personal_links()
+    {
+        await using var app = new TestApp();
+        var g = await app.CreateGroupAsync();
+        var anna = await g.AddMemberAsync("Anna");
+        var key = await ProtectAsync(g, anna.Id);
+        await CreateLinkAsync(g, anna.Id, key);
+
+        // L'eliminazione dei link personali fallisce (qui per un trigger): il link del gruppo non deve cambiare.
+        await ExecuteAsync(app, """
+            CREATE FUNCTION test_refuse_link_delete() RETURNS trigger AS $$
+            BEGIN RAISE EXCEPTION 'eliminazione rifiutata dal test'; END $$ LANGUAGE plpgsql;
+            CREATE TRIGGER test_refuse_link_delete BEFORE DELETE ON member_keys
+            FOR EACH ROW WHEN (OLD.kind = 'link') EXECUTE FUNCTION test_refuse_link_delete();
+            """);
+        var failed = await app.Admin().PostAsync($"/api/admin/groups/{g.Id}/rotate-token", null);
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await As(g, anna.Id, key).GetAsync("/api/me")).StatusCode);
+        Assert.Equal(1L, await ScalarAsync<long>(app, "SELECT count(*) FROM member_keys WHERE kind = 'link'"));
+        Assert.Empty(await AuditAsync(g.Client(), "&action=tokenRotated"));
+
+        // Tolto l'ostacolo, la rotazione fa entrambe le cose.
+        await ExecuteAsync(app, "DROP TRIGGER test_refuse_link_delete ON member_keys; DROP FUNCTION test_refuse_link_delete();");
+        (await app.Admin().PostAsync($"/api/admin/groups/{g.Id}/rotate-token", null)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await As(g, anna.Id, key).GetAsync("/api/me")).StatusCode);
+        Assert.Equal(0L, await ScalarAsync<long>(app, "SELECT count(*) FROM member_keys WHERE kind = 'link'"));
     }
 
     [Fact]
