@@ -144,15 +144,25 @@ export class NameProtection {
     plural((this.keys() ?? []).filter((k) => k.kind === 'device').length, 'dispositivo', 'dispositivi'),
   );
 
+  /** Il nome scelto, se è protetto su questo dispositivo: elenco e link personale riguardano lui. */
+  private readonly protectedMemberId = computed(() => (this.session.selfProtected() ? this.session.memberId() : null));
+
   constructor() {
-    // Con il nome protetto su questo dispositivo si carica l'elenco (e si ricarica dopo ogni modifica).
+    // Elenco e link personale si azzerano solo quando cambia il nome (o la sua protezione): la rete che va e
+    // viene non deve far sparire il link appena creato, che non si può più mostrare.
     effect(() => {
-      const memberId = this.session.selfProtected() ? this.session.memberId() : null;
-      const online = !this.offline();
+      this.protectedMemberId();
       untracked(() => {
         this.link.set(null);
+        this.keys.set(null);
+      });
+    });
+    // Con il nome protetto su questo dispositivo si carica l'elenco (di nuovo quando torna la rete).
+    effect(() => {
+      const memberId = this.protectedMemberId();
+      const online = !this.offline();
+      untracked(() => {
         if (memberId && online) void this.load(memberId);
-        else if (!memberId) this.keys.set(null);
       });
     });
   }
@@ -206,7 +216,25 @@ export class NameProtection {
     const group = this.session.group();
     const memberId = this.session.memberId();
     if (!group || !memberId) return;
-    const last = k.kind === 'device' && (this.keys() ?? []).filter((x) => x.kind === 'device').length <= 1;
+    // L'elenco mostrato può essere vecchio (un dispositivo aggiunto o tolto altrove): prima di chiedere
+    // conferma si rilegge dal server, perché da lì dipende se questo è l'ultimo dispositivo.
+    let list: MemberKey[];
+    this.busy.set(true);
+    try {
+      list = await this.memberKeys.list(memberId);
+    } catch (e) {
+      this.toasts.error(e);
+      return;
+    } finally {
+      this.busy.set(false);
+    }
+    if (this.session.memberId() !== memberId) return;
+    this.keys.set(list);
+    if (!list.some((x) => x.id === k.id)) {
+      this.toasts.show('Non c\'è più: l\'elenco è stato aggiornato.', 'info');
+      return;
+    }
+    const last = k.kind === 'device' && list.filter((x) => x.kind === 'device').length <= 1;
     const ok = await this.confirm.ask(
       k.kind === 'link'
         ? { title: 'Eliminare il link personale?', message: 'Chi lo ha ricevuto non potrà più usarlo.', confirmLabel: 'Elimina', danger: true }
@@ -235,21 +263,30 @@ export class NameProtection {
     this.busy.set(true);
     try {
       await this.memberKeys.remove(memberId, k);
-      if (k.isCurrent && !last) {
-        // Questo dispositivo non ha più la chiave e il nome resta protetto: si torna a "Chi sei?".
-        this.devices.update(group.groupId, { memberId: null, whoChosen: false });
-        this.session.whoNotice.set(`Questo dispositivo non usa più il nome «${name}». Scegli chi sei.`);
-        await this.session.refresh().catch(() => undefined);
-        void this.router.navigateByUrl('/chi-sei');
+      if (k.isCurrent) {
+        // Questo dispositivo non ha più la chiave. Se il nome resta protetto non lo può più dichiarare: lo si
+        // lascia subito (nessuna richiesta deve partire con il nome e senza chiave), poi decide il server,
+        // non l'elenco di prima: nel frattempo un altro dispositivo può essere stato aggiunto o tolto.
+        if (!last) this.devices.update(group.groupId, { memberId: null, whoChosen: false });
+        const members = await this.memberKeys.membersAsGuest(group).catch(() => null);
+        const stillProtected = members ? !!members.find((m) => m.id === memberId)?.isProtected : !last;
+        if (members) this.session.members.set(members);
+        if (stillProtected) {
+          this.devices.update(group.groupId, { memberId: null, whoChosen: false });
+          this.session.whoNotice.set(`Questo dispositivo non usa più il nome «${name}». Scegli chi sei.`);
+          await this.session.refresh().catch(() => undefined);
+          void this.router.navigateByUrl('/chi-sei');
+          return;
+        }
+        this.devices.update(group.groupId, { memberId, whoChosen: true });
+        this.session.changed();
+        this.toasts.show(`Protezione tolta da «${name}».`, 'success');
         return;
       }
       await this.session.reloadMembers();
       this.session.changed();
-      if (!last) await this.load(memberId);
-      this.toasts.show(
-        k.kind === 'link' ? 'Link personale eliminato.' : last ? `Protezione tolta da «${name}».` : 'Dispositivo tolto.',
-        'success',
-      );
+      await this.load(memberId);
+      this.toasts.show(k.kind === 'link' ? 'Link personale eliminato.' : 'Dispositivo tolto.', 'success');
     } catch (e) {
       this.toasts.error(e);
     } finally {
