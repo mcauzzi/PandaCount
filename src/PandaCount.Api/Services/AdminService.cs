@@ -59,6 +59,8 @@ public sealed class AdminService(
 
     public async Task<GroupLinkDto> RotateTokenAsync(Guid id, CancellationToken ct)
     {
+        // Una sola transazione: o cambia il link e decadono i link personali, o non succede nulla.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var group = await LoadAsync(id, ct);
         var token = Secrets.GenerateToken();
         group.AccessTokenHash = Secrets.Hash(token);
@@ -69,6 +71,7 @@ public sealed class AdminService(
         // I link personali non ancora usati contenevano il link vecchio: non servono più. Le chiavi dei dispositivi
         // restano: chi apre il link nuovo su un dispositivo già protetto ritrova il proprio nome.
         await db.MemberKeys.IgnoreQueryFilters().Where(k => k.GroupId == id && k.Kind == MemberKeyKind.Link).ExecuteDeleteAsync(ct);
+        await tx.CommitAsync(ct);
         logger.LogInformation("Amministrazione: rigenerato il link del gruppo {GroupId}.", group.Id);
         return Link(token);
     }
