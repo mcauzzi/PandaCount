@@ -647,3 +647,25 @@ section + .card {
   font-weight: var(--font-weight-medium);
   box-shadow: var(--shadow-md);
 }
+
+/* --- Offline --- */
+.banner[role='status'].banner--offline {
+  justify-content: flex-start;
+  align-items: flex-start;
+}
+
+.banner--offline > span {
+  flex: 1;
+}
+
+.fab:disabled {
+  border: 0;
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+button.list__button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
