@@ -238,3 +238,130 @@ test('rimuovendo il gruppo dal dispositivo si elimina anche la chiave; il gruppo
   expect(await page.evaluate(() => localStorage.getItem('pandacount.groups'))).toBe('[]');
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(key);
 });
+
+async function groupId(name: string): Promise<string> {
+  const groups = (await (await fetch(`${BASE_URL}/api/admin/groups`, { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } })).json()) as { id: string; name: string }[];
+  return groups.find((g) => g.name === name)!.id;
+}
+
+test('risposta persa mentre si protegge il nome: il secondo tentativo riusa la stessa chiave', async ({ page, guard }) => {
+  const group = await newGroup(`Nomi protetti risposta persa ${Date.now()}`, ['Dora']);
+  await enter(page, group.linkPath, 'Dora');
+  await page.goto('/membri');
+
+  // La prima registrazione arriva al server, ma la risposta non torna al dispositivo.
+  guard.allow(/Failed to load resource|403/);
+  let lost = 0;
+  await page.route('**/api/members/*/keys', async (route) => {
+    if (route.request().method() !== 'POST' || lost > 0) return route.continue();
+    lost++;
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  await page.getByRole('button', { name: 'Proteggi il mio nome su questo dispositivo' }).click();
+  await expect(page.getByText('Connessione non riuscita. Controlla la rete e riprova.')).toBeVisible();
+  expect(lost).toBe(1);
+  // Il server ha già protetto il nome; il dispositivo ha la chiave in attesa e resta Dora.
+  const waiting = (await saved(page)) as Saved & { pendingKeys?: Record<string, string> };
+  const doraId = waiting.memberId!;
+  const pending = waiting.pendingKeys![doraId];
+  expect(pending).toMatch(KEY);
+  expect((await me(group.token, { 'X-PandaCount-Member': doraId })).body.code).toBe('member_key_required');
+  expect((await me(group.token, { 'X-PandaCount-Member': doraId, 'X-PandaCount-Member-Key': pending })).status).toBe(200);
+  await expect(page).toHaveURL(/\/membri$/);
+
+  // Secondo tentativo: stessa chiave, il server risponde che c'è già.
+  await page.getByRole('button', { name: 'Proteggi il mio nome su questo dispositivo' }).click();
+  await expect(page.getByRole('heading', { name: 'Nome protetto' })).toBeVisible();
+  await expect(page.getByText('1 dispositivo', { exact: true })).toBeVisible();
+  const after = (await saved(page)) as Saved & { pendingKeys?: Record<string, string> };
+  expect(after.memberId).toBe(doraId);
+  expect(after.memberKeys![doraId]).toBe(pending);
+  expect(after.pendingKeys).toBeUndefined();
+});
+
+test('risposta persa e app riaperta: la chiave in attesa viene riconosciuta, il nome resta quello', async ({ page, guard }) => {
+  const group = await newGroup(`Nomi protetti riapertura ${Date.now()}`, ['Dora']);
+  await enter(page, group.linkPath, 'Dora');
+  await page.goto('/membri');
+  guard.allow(/Failed to load resource|403/);
+  await page.route('**/api/members/*/keys', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  await page.getByRole('button', { name: 'Proteggi il mio nome su questo dispositivo' }).click();
+  await expect(page.getByText('Connessione non riuscita. Controlla la rete e riprova.')).toBeVisible();
+  await page.unroute('**/api/members/*/keys');
+
+  await page.goto('/movimenti'); // app riaperta
+  await expect(page.getByRole('link', { name: 'Sei Dora, nome protetto. Cambia' })).toBeVisible();
+  const after = (await saved(page)) as Saved & { pendingKeys?: Record<string, string> };
+  expect(after.memberKeys![after.memberId!]).toMatch(KEY);
+  expect(after.pendingKeys).toBeUndefined();
+  await page.goto('/membri');
+  await expect(page.getByText('1 dispositivo', { exact: true })).toBeVisible();
+});
+
+test('link personale aperto su un dispositivo con una chiave che non vale più: si riscatta il link, non si entra da ospite', async ({ browser, page, guard }) => {
+  const groupName = `Nomi protetti chiave vecchia ${Date.now()}`;
+  const group = await newGroup(groupName, ['Dora', 'Elio']);
+
+  // Telefono: Dora protegge il nome.
+  await enter(page, group.linkPath, 'Dora');
+  await page.goto('/membri');
+  await page.getByRole('button', { name: 'Proteggi il mio nome su questo dispositivo' }).click();
+  await expect(page.getByRole('heading', { name: 'Nome protetto' })).toBeVisible();
+  const phone = await saved(page);
+  const doraId = phone.memberId!;
+  const oldKey = phone.memberKeys![doraId];
+
+  // L'amministrazione azzera la protezione; Dora la riattiva dal tablet e si manda un link personale.
+  const reset = await fetch(`${BASE_URL}/api/admin/groups/${await groupId(groupName)}/members/${doraId}/keys`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+  });
+  expect(reset.status).toBe(204);
+  const tabletContext = await browser.newContext();
+  const tablet = await tabletContext.newPage();
+  await enter(tablet, group.linkPath, 'Dora');
+  await tablet.goto('/membri');
+  await tablet.getByRole('button', { name: 'Proteggi il mio nome su questo dispositivo' }).click();
+  await tablet.getByRole('button', { name: 'Usa il mio nome su un altro dispositivo' }).click();
+  const personalLink = new URL(await tablet.getByTestId('personal-link').inputValue());
+
+  // Il telefono era spento: ha ancora la chiave vecchia (qui rimessa com'era subito dopo la protezione) e la
+  // prima cosa che fa è aprire il link personale.
+  // Le richieste di sfondo che all'avvio partono con la chiave vecchia (e la farebbero eliminare subito) qui
+  // arrivano in ritardo: l'apertura del link trova ancora la chiave vecchia sul dispositivo.
+  guard.allow(/403|404/); // 404: la favicon che il browser chiede per /healthz
+  await page.goto('/healthz'); // stessa origine, ma l'app non gira: localStorage resta com'è
+  await page.evaluate((stale) => localStorage.setItem('pandacount.groups', JSON.stringify([stale])), { ...phone, whoChosen: true });
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const background = request.headers()['x-pandacount-member-key'] === oldKey && !path.endsWith('/keys');
+    if (background) await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue().catch(() => undefined);
+  });
+  await page.goto(personalLink.pathname + personalLink.hash);
+  await page.waitForURL('**/movimenti');
+  await expect(page.getByText('Su questo dispositivo adesso sei «Dora».')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Sei Dora, nome protetto. Cambia' })).toBeVisible();
+  const after = await saved(page);
+  expect(after.memberId).toBe(doraId);
+  expect(after.memberKeys![doraId]).toMatch(KEY);
+  expect(after.memberKeys![doraId]).not.toBe(oldKey);
+  expect((await me(group.token, { 'X-PandaCount-Member': doraId, 'X-PandaCount-Member-Key': after.memberKeys![doraId] })).status).toBe(200);
+  await page.unroute('**/api/**');
+  await tablet.reload();
+  await expect(tablet.getByText('2 dispositivi', { exact: true })).toBeVisible();
+
+  // Riaperto lo stesso link (ormai usato) sul telefono, che adesso ha una chiave valida: resta Dora, senza errori.
+  await page.goto('about:blank');
+  await page.goto(personalLink.pathname + personalLink.hash);
+  await page.waitForURL('**/movimenti');
+  await expect(page.getByRole('link', { name: 'Sei Dora, nome protetto. Cambia' })).toBeVisible();
+  expect((await saved(page)).memberKeys![doraId]).toBe(after.memberKeys![doraId]);
+  await tabletContext.close();
+});
