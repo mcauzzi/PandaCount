@@ -22,6 +22,12 @@ export interface SavedGroup {
    * "Sto solo guardando": senza, il proprio nome non si potrebbe più riprendere da qui.
    */
   memberKeys?: Record<string, string>;
+  /**
+   * Chiavi mandate al server di cui non si è ancora vista la risposta, per id del membro. Si salvano PRIMA
+   * della richiesta: se la risposta si perde, il nome non resta protetto da una chiave che nessuno ha.
+   * Al tentativo successivo, o alla prossima apertura, si riusano (vedi member-keys.ts).
+   */
+  pendingKeys?: Record<string, string>;
 }
 
 /** Chiave di questo dispositivo per il membro scelto nel gruppo, se c'è. */
@@ -118,16 +124,19 @@ export class DeviceGroups {
     this.mutate((groups) => groups.map((g) => (g.groupId === groupId ? { ...g, ...patch } : g)));
   }
 
-  /** Salva (o, con null, elimina) la chiave di questo dispositivo per un membro del gruppo. */
-  setMemberKey(groupId: string, memberId: string, key: string | null): void {
+  /**
+   * Salva (o, con null, elimina) la chiave di questo dispositivo per un membro del gruppo; con
+   * `field: 'pendingKeys'`, la chiave in attesa della risposta del server.
+   */
+  setMemberKey(groupId: string, memberId: string, key: string | null, field: 'memberKeys' | 'pendingKeys' = 'memberKeys'): void {
     this.mutate((groups) =>
       groups.map((g) => {
         if (g.groupId !== groupId) return g;
-        const keys = { ...(g.memberKeys ?? {}) };
+        const keys = { ...(g[field] ?? {}) };
         if (key) keys[memberId.toLowerCase()] = key;
         else delete keys[memberId.toLowerCase()];
         // undefined non finisce nel JSON salvato: senza chiavi il campo sparisce.
-        return { ...g, memberKeys: Object.keys(keys).length ? keys : undefined };
+        return { ...g, [field]: Object.keys(keys).length ? keys : undefined };
       }),
     );
   }

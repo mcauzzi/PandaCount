@@ -1,6 +1,6 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
-import { ApiError, ApiStatus, GroupApi, type Me, type Member, type RejectedMember, isMemberKeyCode, isNetworkError, unwrap } from './api';
+import { ApiError, ApiStatus, GroupApi, MEMBER_HEADER, MEMBER_KEY_HEADER, type Me, type Member, type RejectedRequest, isMemberKeyCode, isNetworkError, unwrap } from './api';
 import { Connectivity } from './connectivity';
 import { DeviceGroups, memberKeyOf } from './device-groups';
 import { OfflineStore } from './offline-store';
@@ -61,10 +61,7 @@ export class GroupSession {
       if (!rejected) return;
       untracked(() => {
         this.status.rejectedMember.set(null);
-        if (this.dropRejectedMember(rejected)) {
-          this.refresh().catch(() => undefined);
-          void this.router.navigateByUrl('/chi-sei');
-        }
+        this.dropRejectedMember(rejected);
       });
     });
 
@@ -125,16 +122,31 @@ export class GroupSession {
    * Il server ha rifiutato il nome scelto (403 "nome protetto"): la chiave di questo dispositivo non vale più
    * (protezione azzerata dall'amministrazione, dispositivo rimosso), oppure il nome è stato protetto da un
    * altro dispositivo. Si elimina la chiave locale e si torna a "Chi sei?" con un avviso.
-   * Restituisce true se riguarda il gruppo attivo.
+   * Vale solo se la richiesta rifiutata rispecchia quello che c'è adesso sul dispositivo: una richiesta
+   * partita prima che il nome venisse protetto da qui (o da un'altra scheda) non fa eliminare la chiave.
    */
-  private dropRejectedMember(rejected: RejectedMember): boolean {
+  private dropRejectedMember(rejected: RejectedRequest): void {
+    // Un'altra scheda può aver appena salvato la chiave: si decide su quello che c'è in localStorage.
+    this.devices.reload();
     const g = this.devices.groups().find((x) => x.token === rejected.token);
-    if (!g || g.memberId !== rejected.memberId) return false;
-    if (rejected.hadKey || memberKeyOf(g) !== null) this.devices.setMemberKey(g.groupId, rejected.memberId, null);
-    this.devices.update(g.groupId, { memberId: null, whoChosen: false });
-    if (this.devices.active()?.groupId !== g.groupId) return false;
-    this.whoRejected.set({ name: this.memberName(rejected.memberId), hadKey: rejected.hadKey });
-    return true;
+    if (!g || g.memberId !== rejected.memberId) return;
+    // Una chiave è in attesa della risposta del server e la richiesta è partita senza chiave, o con quella:
+    // decide chi la sta registrando (o load, alla prossima apertura).
+    const pending = g.pendingKeys?.[rejected.memberId];
+    if (pending && (!rejected.key || rejected.key === pending)) return;
+    // Richiesta vecchia (la chiave sul dispositivo è cambiata): non si scarta nulla, le pagine rifanno le loro richieste.
+    const stale = (rejected.key ?? null) !== memberKeyOf(g);
+    if (!stale) {
+      this.devices.setMemberKey(g.groupId, rejected.memberId, null);
+      this.devices.update(g.groupId, { memberId: null, whoChosen: false });
+    }
+    if (this.devices.active()?.groupId !== g.groupId) return;
+    if (stale) this.changed();
+    else {
+      this.whoRejected.set({ name: this.memberName(rejected.memberId), hadKey: rejected.hadKey });
+      void this.router.navigateByUrl('/chi-sei');
+    }
+    this.refresh().catch(() => undefined);
   }
 
   /** Mostra i dati salvati del gruppo, se non c'è già qualcosa di più recente. true se il gruppo ha dei dati. */
@@ -180,8 +192,17 @@ export class GroupSession {
   }
 
   private async load(): Promise<void> {
-    const g = this.group();
+    let g = this.group();
     if (!g || g.invalid) return;
+    if (g.pendingKeys) {
+      // Una chiave è partita verso il server senza che si sia vista la risposta (risposta persa, app chiusa a
+      // metà): prima di tutto si chiede al server se la riconosce. Il modulo si carica solo in questo caso.
+      const check = (memberId: string, key: string) =>
+        unwrap(this.api.client.GET('/api/me', { headers: { [MEMBER_HEADER]: memberId, [MEMBER_KEY_HEADER]: key } }));
+      await import('./pending-keys').then((m) => m.reconcilePendingKeys(g!, this.devices, check)).catch(() => undefined);
+      g = this.group();
+      if (!g) return;
+    }
     if (this.loadedFor !== g.groupId) {
       this.me.set(null);
       this.members.set([]);
@@ -191,18 +212,18 @@ export class GroupSession {
     let me: Me;
     let members: Member[];
     try {
+      const key = memberKeyOf(this.group());
       try {
         me = await unwrap(this.api.client.GET('/api/me'));
       } catch (e) {
         // Il membro salvato non esiste più nel gruppo: si torna a "Chi sei?".
         if (e instanceof ApiError && e.status === 400 && g.memberId) {
           this.devices.update(g.groupId, { memberId: null, whoChosen: false });
-          me = await unwrap(this.api.client.GET('/api/me'));
         } else if (e instanceof ApiError && e.status === 403 && isMemberKeyCode(e.code) && g.memberId) {
           // Nome protetto che questo dispositivo non può (più) usare: via la chiave locale, si torna a "Chi sei?".
-          this.dropRejectedMember({ token: g.token, memberId: g.memberId, hadKey: memberKeyOf(g) !== null });
-          me = await unwrap(this.api.client.GET('/api/me'));
+          this.dropRejectedMember({ token: g.token, memberId: g.memberId, hadKey: key !== null, key });
         } else throw e;
+        me = await unwrap(this.api.client.GET('/api/me'));
       }
       members = await unwrap(this.api.client.GET('/api/members', { params: { query: { includeArchived: true } } }));
     } catch (e) {

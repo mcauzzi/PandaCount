@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
-import { GroupApi, MEMBER_KEY_HEADER, type MemberKey, NEW_MEMBER_KEY_HEADER, unwrap } from './api';
-import { DeviceGroups, type PersonalLink, type SavedGroup, memberKeyOf, personalLinkUrl } from './device-groups';
+import { type ApiClient, ApiError, GroupApi, MEMBER_HEADER, MEMBER_KEY_HEADER, type Member, type MemberKey, NEW_MEMBER_KEY_HEADER, unwrap } from './api';
+import { DeviceGroups, type PersonalLink, type SavedGroup, isMemberKey, memberKeyOf, personalLinkUrl } from './device-groups';
 
 // Protezione facoltativa del proprio nome con una chiave segreta salvata su questo dispositivo.
 // La chiave la genera il dispositivo, va al server una volta sola (in un header: il server ne salva solo
@@ -23,6 +23,39 @@ export function canUseMember(group: Pick<SavedGroup, 'memberKeys'> | null, membe
   return !member.isProtected || memberKeyOf(group, member.id) !== null;
 }
 
+/** Chiave mandata al server per il membro di cui non si è ancora vista la risposta, se c'è. */
+export function pendingKeyOf(group: Pick<SavedGroup, 'pendingKeys'> | null | undefined, memberId: string): string | null {
+  const key = group?.pendingKeys?.[memberId.toLowerCase()];
+  return typeof key === 'string' && isMemberKey(key) ? key : null;
+}
+
+/**
+ * Il server ha risposto di no e riprovare non cambia nulla. Rete assente, limite delle richieste (429) ed
+ * errori del server (5xx) non dicono se la richiesta è stata eseguita: lì la chiave in attesa resta.
+ */
+function isDefinitive(e: unknown): boolean {
+  return e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
+}
+
+/**
+ * Chiede al server se riconosce `key` come chiave di dispositivo del membro (una lettura, con la chiave in
+ * un header). false solo su un no esplicito; se non si riesce a saperlo (rete, 429, 5xx) l'errore passa.
+ */
+async function serverAccepts(client: ApiClient, token: string, memberId: string, key: string): Promise<boolean> {
+  try {
+    await unwrap(
+      client.GET('/api/members/{id}/keys', {
+        params: { path: { id: memberId } },
+        headers: { Authorization: `Bearer ${token}`, [MEMBER_HEADER]: memberId, [MEMBER_KEY_HEADER]: key },
+      }),
+    );
+    return true;
+  } catch (e) {
+    if (isDefinitive(e)) return false;
+    throw e;
+  }
+}
+
 @Injectable({ providedIn: 'root' })
 export class MemberKeys {
   private readonly api = inject(GroupApi);
@@ -34,20 +67,52 @@ export class MemberKeys {
   }
 
   /**
-   * Protegge il nome scelto in "Chi sei?" su questo dispositivo: genera la chiave, la registra e la salva.
-   * La chiave si salva solo dopo il sì del server; una risposta persa si può ripetere con la stessa chiave.
+   * Registra la chiave di questo dispositivo per un membro. La chiave si salva come "in attesa" PRIMA della
+   * richiesta: se il server la registra ma la risposta si perde, il tentativo successivo riusa la stessa (e
+   * il server risponde che c'è già); alla prossima apertura la prova GroupSession con /api/me. Solo un no
+   * definitivo la fa scartare. La richiesta non dichiara un membro: dopo una risposta persa il nome sarebbe
+   * già protetto, e senza chiave verrebbe rifiutata all'ingresso.
    */
+  private async register(group: Pick<SavedGroup, 'groupId' | 'token'>, memberId: string, label: string, linkKey?: string): Promise<void> {
+    const saved = this.devices.groups().find((g) => g.groupId === group.groupId);
+    const key = pendingKeyOf(saved, memberId) ?? generateMemberKey();
+    this.devices.setMemberKey(group.groupId, memberId, key, 'pendingKeys');
+    try {
+      await unwrap(
+        this.api.client.POST('/api/members/{id}/keys', {
+          params: { path: { id: memberId }, header: { [NEW_MEMBER_KEY_HEADER]: key } },
+          headers: { Authorization: `Bearer ${group.token}`, ...(linkKey ? { [MEMBER_KEY_HEADER]: linkKey } : {}) },
+          body: { label: label.trim() || null, kind: 'device' },
+        }),
+      );
+    } catch (e) {
+      if (isDefinitive(e)) this.devices.setMemberKey(group.groupId, memberId, null, 'pendingKeys');
+      throw e;
+    }
+    this.devices.setMemberKey(group.groupId, memberId, key);
+    this.devices.setMemberKey(group.groupId, memberId, null, 'pendingKeys');
+  }
+
+  /** Protegge il nome scelto in "Chi sei?" su questo dispositivo: genera la chiave, la registra e la salva. */
   async protect(label: string): Promise<void> {
     const group = this.devices.active();
     if (!group?.memberId) throw new Error('Prima scegli chi sei.');
-    const key = generateMemberKey();
-    await unwrap(
-      this.api.client.POST('/api/members/{id}/keys', {
-        params: { path: { id: group.memberId }, header: { [NEW_MEMBER_KEY_HEADER]: key } },
-        body: { label: label.trim() || null, kind: 'device' },
-      }),
+    await this.register(group, group.memberId, label);
+  }
+
+  /**
+   * Il server accetta ancora questa chiave per il membro? false solo su un no esplicito (chiave azzerata o
+   * dispositivo rimosso); se non si riesce a saperlo l'errore passa al chiamante.
+   */
+  accepts(group: Pick<SavedGroup, 'token'>, memberId: string, key: string): Promise<boolean> {
+    return serverAccepts(this.api.client, group.token, memberId, key);
+  }
+
+  /** I membri del gruppo come li vede chi non dichiara un nome (serve subito dopo aver tolto la propria chiave). */
+  membersAsGuest(group: Pick<SavedGroup, 'token'>): Promise<Member[]> {
+    return unwrap(
+      this.api.client.GET('/api/members', { params: { query: { includeArchived: true } }, headers: { Authorization: `Bearer ${group.token}` } }),
     );
-    this.devices.setMemberKey(group.groupId, group.memberId, key);
   }
 
   /**
@@ -74,15 +139,8 @@ export class MemberKeys {
    * quello attivo, e la richiesta non deve dichiarare un altro membro.
    */
   async redeem(group: Pick<SavedGroup, 'groupId' | 'token'>, link: PersonalLink, label = ''): Promise<void> {
-    const key = generateMemberKey();
-    await unwrap(
-      this.api.client.POST('/api/members/{id}/keys', {
-        params: { path: { id: link.memberId }, header: { [NEW_MEMBER_KEY_HEADER]: key } },
-        headers: { Authorization: `Bearer ${group.token}`, [MEMBER_KEY_HEADER]: link.key },
-        body: { label: label.trim() || null, kind: 'device' },
-      }),
-    );
-    this.devices.setMemberKey(group.groupId, link.memberId, key);
+    // Se la risposta si perde il link è già consumato: il nuovo tentativo passa perché riusa la stessa chiave.
+    await this.register(group, link.memberId, label, link.key);
   }
 
   /** Dispositivi e link personali in sospeso del membro scelto (solo con la sua chiave). */
