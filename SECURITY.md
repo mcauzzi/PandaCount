@@ -20,6 +20,7 @@ PandaCount è esposto su internet e non ha account: chi ha il link di un gruppo 
   richieste per token, import/export. `X-Forwarded-For` è accettato solo dai proxy in `Proxy__KnownNetworks`.
 - L'immagine pubblicata è la stessa scansionata da Trivy: push per digest, scansione del digest,
   solo dopo i tag. Nelle pull request la pipeline non ha permessi di scrittura.
+  Le eccezioni di Trivy stanno in `.trivyignore.yaml`, ognuna con motivazione e scadenza.
 - Frontend: il token del gruppo si legge dal fragment, si toglie subito dalla barra con
   `history.replaceState`, si verifica con `/api/me` e solo allora si salva in `localStorage`; non va mai
   in URL né nella console. Gli export si scaricano con `fetch` e l'header `Authorization`. Il token di
