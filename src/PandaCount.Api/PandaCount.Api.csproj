@@ -12,6 +12,10 @@
     </PackageReference>
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.1" />
+    <!-- Arriva in modo transitivo (Serilog.Settings.Configuration -> Microsoft.Extensions.DependencyModel 11.0.0)
+         alla 11.0.0, vulnerabile a CVE-2026-128145: fissata alla versione corretta. Togliere quando
+         le dipendenze di Serilog portano da sole una versione >= 11.0.1. -->
+    <PackageReference Include="System.Text.Json" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>

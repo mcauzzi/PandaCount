@@ -1,0 +1,10 @@
+# Eccezioni di Trivy (job "Docker"). Ognuna ha una scadenza: passata la data, Trivy torna a bloccare.
+# Togliere la voce appena l'immagine base contiene la correzione.
+vulnerabilities:
+  - id: CVE-2026-136270
+    expired_at: 2026-12-31
+    statement: >-
+      libc6 2.39-0ubuntu8.12 nell'immagine base aspnet:10.0-noble-chiseled-extra; la correzione
+      (2.39-0ubuntu8.13) non è ancora nelle immagini di MCR (digest più recente controllato:
+      sha256:ec3eec86…, 10/12/2026). Per sfruttarla bisogna impostare la variabile OUTPUT_CHARSET:
+      nel container chiseled non c'è shell e l'ambiente lo imposta solo chi avvia il container.

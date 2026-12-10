@@ -52,6 +52,7 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
+          trivyignores: .trivyignore.yaml  # eccezioni motivate e con scadenza
 
   # Push su main, tag o avvio manuale. L'immagine scansionata è esattamente quella pubblicata:
   # 1) build e push SOLO per digest (nessun tag, quindi nessuno la usa ancora);
@@ -113,6 +114,7 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
+          trivyignores: .trivyignore.yaml  # eccezioni motivate e con scadenza
 
       - name: Tag sul digest scansionato
         env:
