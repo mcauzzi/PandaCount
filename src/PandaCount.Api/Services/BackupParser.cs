@@ -196,9 +196,11 @@ internal sealed class BackupParser(Func<Guid, Guid> mapId, bool remapSnapshots)
             // Solo l'hash SHA-256 (32 byte) in base64: la chiave in chiaro non esiste sul server.
             byte[]? hash = null;
             var hashBuffer = new byte[33];
+            // La lunghezza si misura sul testo decodificato: nel JSON «+» può arrivare come \u002B (lo scrive così
+            // il backup stesso), e il testo grezzo è più lungo dei 44 caratteri del base64.
             if (!el.TryGetProperty("keyHash", out var hashEl) || hashEl.ValueKind != JsonValueKind.String
-                || hashEl.GetRawText().Length > 64
-                || !Convert.TryFromBase64String(SafeString(hashEl) ?? "", hashBuffer, out var written) || written != 32)
+                || SafeString(hashEl) is not { Length: 44 } hashText
+                || !Convert.TryFromBase64String(hashText, hashBuffer, out var written) || written != 32)
                 Fail(path, $"{what}: «keyHash» deve essere un hash SHA-256 in base64 (32 byte).");
             else
                 hash = hashBuffer[..32];

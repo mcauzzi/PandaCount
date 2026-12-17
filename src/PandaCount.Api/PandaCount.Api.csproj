@@ -5,11 +5,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+    <!-- Esplicito perché Design è PrivateAssets=all: senza questo riferimento i progetti che dipendono dall'API
+         (i test) risolvono EF Core alla minima chiesta da Npgsql e la build fallisce con CS1705 quando Design
+         è più avanti. Stessa versione di Microsoft.EntityFrameworkCore.Design. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.1" />
     <!-- Arriva in modo transitivo (Serilog.Settings.Configuration -> Microsoft.Extensions.DependencyModel 11.0.0)
