@@ -12,6 +12,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # init e analyze di CodeQL devono avere la stessa versione: aggiornati uno alla volta l'analisi fallisce.
+    groups:
+      codeql:
+        patterns: ["github/codeql-action/*"]
 
   # Immagini base del Dockerfile: scritte per intero nei FROM, perché Dependabot docker non legge i
   # default degli ARG usati in FROM ${...}.

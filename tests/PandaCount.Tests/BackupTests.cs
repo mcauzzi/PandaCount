@@ -644,6 +644,20 @@ public class BackupTests
     }
 
     [Fact]
+    public async Task A_key_hash_written_with_escaped_plus_signs_is_restorable()
+    {
+        // Il backup scrive «+» come \u002B: un hash con molti «+» non deve superare il controllo di lunghezza.
+        var hash = Enumerable.Repeat(new byte[] { 0xFB, 0xEF, 0xBE }, 11).SelectMany(b => b).Take(32).ToArray();
+        var escaped = Convert.ToBase64String(hash).Replace("+", "\\u002B");
+        Assert.True(escaped.Length > 64);
+        var backup = JsonPath.Replace(await TemplateAsync(), "memberKeys[0].keyHash", "\"" + escaped + "\"");
+
+        await using var app = new TestApp();
+        var (result, _) = await RestoredAsync(app, backup);
+        Assert.Equal(1, result.MemberKeys);
+    }
+
+    [Fact]
     public async Task The_unmodified_template_is_restorable()
     {
         // Se questo fallisse, i casi di Malformed_... passerebbero per il motivo sbagliato.
