@@ -8,7 +8,7 @@ import { Icon } from '../shared/icon';
 import { adminErrorMessage } from './admin-action';
 
 /** Limite del server per il file di ripristino (BackupService.MaxFileBytes). */
-export const MAX_BACKUP_BYTES = 25 * 1024 * 1024;
+export const MAX_BACKUP_BYTES = 100 * 1024 * 1024;
 
 /** `code` dei 409 del ripristino: il gruppo (o suoi elementi) esiste già in questa istanza. */
 const ALREADY_HERE = ['backup_group_exists', 'backup_ids_in_use'];
@@ -48,10 +48,23 @@ type RestoreResult = Schemas['RestoreGroupResultDto'];
       }
 
       <form class="stack" (submit)="restore($event)">
-        <label class="field">
-          <span class="field__label" i18n="@@admin.backup.restoreLabel">Ripristina da backup</span>
-          <input class="input admin-backup__file" type="file" accept=".json,application/json" [disabled]="!!busy()" (change)="pick($event)" />
-        </label>
+        <!-- Il campo del browser ha il testo nella sua lingua: resta sotto il riquadro, raggiungibile da tastiera. -->
+        <div class="field">
+          <label class="field__label" for="backup-file" i18n="@@admin.backup.restoreLabel">Ripristina da backup</label>
+          <div class="file-input">
+            <input
+              id="backup-file"
+              class="file-input__native"
+              type="file"
+              accept=".json,application/json"
+              aria-describedby="backup-file-name"
+              [disabled]="!!busy()"
+              (change)="pick($event)"
+            />
+            <span class="btn btn--small btn--ghost" aria-hidden="true" i18n="@@admin.backup.chooseFile"><app-icon name="upload" /> Scegli il file</span>
+            <span id="backup-file-name" class="file-input__name">{{ file()?.name ?? noFile }}</span>
+          </div>
+        </div>
         <label class="check">
           <input type="checkbox" [checked]="asCopy()" [disabled]="!!busy()" (change)="asCopy.set(checked($event))" />
           <span i18n="@@admin.backup.asCopy">Ripristina come copia (id nuovi)</span>
@@ -110,6 +123,7 @@ export class AdminBackup {
     const groups = this.groups();
     return groups.some((g) => g.id === this.selected()) ? this.selected() : (groups[0]?.id ?? '');
   });
+  protected readonly noFile = $localize`:@@admin.backup.noFile:Nessun file scelto`;
   protected readonly file = signal<File | null>(null);
   protected readonly asCopy = signal(false);
   protected readonly busy = signal<'download' | 'restore' | null>(null);
@@ -147,7 +161,7 @@ export class AdminBackup {
     if (!file || this.busy()) return;
     this.result.set(null);
     if (file.size > MAX_BACKUP_BYTES) {
-      this.fail($localize`:@@admin.backup.error.tooLarge:Il file è troppo grande: un backup può pesare al massimo 25 MB.`);
+      this.fail($localize`:@@admin.backup.error.tooLarge:Il file è troppo grande: un backup può pesare al massimo 100 MB.`);
       return;
     }
     this.busy.set('restore');

@@ -105,7 +105,8 @@
             >
               <app-icon name="lock" /> Nomi protetti
             </button>
-            <button type="button" class="btn btn--small btn--danger-ghost" [disabled]="busy()" (click)="remove(g)" i18n="@@admin.group.delete"><app-icon name="trash" /> Elimina</button>
+            <app-admin-history class="contents" [group]="g" [client]="client" (changed)="reload()" />
+            <button type="button" class="btn btn--small btn--danger-ghost admin-group__delete" [disabled]="busy()" (click)="remove(g)" i18n="@@admin.group.delete"><app-icon name="trash" /> Elimina</button>
           </div>
           @if (members(); as open) {
             @if (open.groupId === g.id) {
@@ -139,7 +140,6 @@
               </div>
             }
           }
-          <app-admin-history [group]="g" [client]="client" (changed)="reload()" />
         </li>
       } @empty {
         <li class="card muted" i18n="@@admin.groups.empty">Nessun gruppo. Creane uno qui sopra.</li>
