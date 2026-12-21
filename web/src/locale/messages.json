@@ -38,6 +38,8 @@
     "activity.import.stats.duplicates": "Duplicati saltati",
     "activity.import.stats.skippedDeleted": "Già eliminati, saltati",
     "activity.import.newMembers": "Membri nuovi ({$INTERPOLATION}):",
+    "activity.import.renamed.title": "Membri che adesso hanno un altro nome:",
+    "activity.import.renamed.item": "«{$INTERPOLATION}» nel file è {$INTERPOLATION_1}",
     "activity.import.errors.intro": "Nessun movimento è stato importato. Correggi queste righe:",
     "activity.import.goToBalances": "Vai ai saldi {$START_TAG_APP_ICON}{$CLOSE_TAG_APP_ICON}",
     "activity.import.preview.done": "Importazione completata",

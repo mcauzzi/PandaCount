@@ -155,11 +155,11 @@ describe('AdminBackup', () => {
 
   it('scaricamento rifiutato (backup troppo grande): mostra il motivo del server e non salva nessun file', async () => {
     const saveSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-    const { fixture, el } = setup(() => json(409, { title: 'Conflitto', detail: 'Il backup supera 100 MB: non si può scaricare.' }, 'application/problem+json'));
+    const { fixture, el } = setup(() => json(409, { title: 'Il gruppo è troppo grande per il backup da qui.', code: 'backup_too_large' }, 'application/problem+json'));
     Array.from(el.querySelectorAll('button')).find((b) => b.textContent.includes('Scarica backup'))!.click();
     for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r));
     fixture.detectChanges();
-    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Il backup supera 100 MB');
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Il gruppo è troppo grande per il backup da qui.');
     expect(saveSpy).not.toHaveBeenCalled();
   });
 

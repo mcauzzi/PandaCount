@@ -99,4 +99,18 @@ describe('ImportPage', () => {
     fixture.detectChanges();
     expect(el.textContent).toContain('Il server non risponde correttamente');
   });
+
+  it("l'anteprima dice quali nomi del file vanno a membri rinominati, non quelli diversi solo per le maiuscole", async () => {
+    const { fixture, page, calls, el } = setup();
+    page.select([file('spese.json')]);
+    const matchedMembers = [
+      { fileName: 'Checco', memberId: 'm1', memberName: 'Francesco', renamed: true },
+      { fileName: 'ANNA', memberId: 'm2', memberName: 'Anna', renamed: false },
+    ];
+    calls[0].resolve(ok({ ...result(2), matchedMembers }));
+    await tick();
+    fixture.detectChanges();
+    expect(el.textContent).toContain('«Checco» nel file è Francesco');
+    expect(el.textContent).not.toContain('ANNA');
+  });
 });

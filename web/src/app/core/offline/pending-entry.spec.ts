@@ -66,6 +66,14 @@ describe('movimenti da inviare: calcolo provvisorio', () => {
     expect(pendingBalanceDelta([income], 'a')).toBe(-(1000 - 334));
   });
 
+  it('chi ha una quota di zero centesimi resta tra i partecipanti, tranne con gli importi scritti a mano (come il server)', () => {
+    const shares = ['a', 'b', 'c'].map((memberId) => ({ memberId }));
+    const equal = provisionalEntry({ id: 'p1', names: {}, request: { ...expense, totalCents: 1, shares } }, members);
+    expect(equal.shares.map((s) => s.amountCents)).toEqual([1, 0, 0]);
+    const exact = provisionalEntry({ id: 'p1', names: {}, request: { ...expense, totalCents: 1, splitMode: 'exact', shares: shares.map((s, i) => ({ ...s, amountCents: i ? 0 : 1 })) } }, members);
+    expect(exact.shares.map((s) => s.amountCents)).toEqual([1]);
+  });
+
   it('quote esatte che non tornano (il server le rifiuterà): si mostrano come sono state scritte', () => {
     const bad: PendingRequest = { ...expense, splitMode: 'exact', shares: [{ memberId: 'a', amountCents: 1 }] };
     const e = provisionalEntry({ id: 'p4', request: bad, names: {} }, members);

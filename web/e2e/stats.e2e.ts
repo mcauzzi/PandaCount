@@ -149,9 +149,9 @@ test('statistiche: totali, categorie, membri, mesi e periodo; poi senza rete dai
   await expect(members.nth(1).getByTestId('stats-paid')).toHaveText(/^56,14/);
   await expect(members.nth(2).getByTestId('stats-paid')).toHaveText(/^0,00/);
   await expect(members.nth(2).getByTestId('stats-share')).toHaveText(/^10,00/);
-  expect(
-    (await members.nth(1).locator('.statistics__bar--paid').boundingBox())!.width,
-  ).toBeGreaterThan(100);
+  expect((await members.nth(1).locator('.statistics__bar').boundingBox())!.width).toBeGreaterThan(
+    100,
+  );
 
   // Andamento per mese: una colonna per ogni mese dall'anno scorso a oggi, e la tabella con i numeri.
   const columns = page.getByTestId('stats-month-chart').locator('.statistics__column');
