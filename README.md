@@ -469,6 +469,7 @@ sulla lettura di `ef_migrations` (che ancora non esiste) viene scartato: non è 
 - Immagine `ghcr.io/mcauzzi/pandacount` (tag `latest` e SHA da `main`, versione dai tag `v*`).
 - Porta 8080, utente non root (UID 1654), base `aspnet` chiseled: niente shell, quindi niente
   healthcheck con `curl` dentro il container; usare `GET /healthz` dall'esterno.
+- Le risposte sono compresse (Brotli o gzip) dall'app: non serve farlo nel proxy.
 - Funziona con root filesystem in sola lettura e `cap_drop: ALL`. Non scrive su disco; un `tmpfs`
   su `/tmp` è comunque consigliato come rete di sicurezza.
 

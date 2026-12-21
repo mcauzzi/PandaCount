@@ -18,6 +18,9 @@ PandaCount è esposto su internet e non ha account: chi ha il link di un gruppo 
 - Ogni query è filtrata sul gruppo ricavato dal token; un id di un altro gruppo risponde 404.
 - Rate limiting: tentativi con token sbagliato per IP (IPv6: per /64; un token valido passa sempre),
   richieste per token, import/export. `X-Forwarded-For` è accettato solo dai proxy in `Proxy__KnownNetworks`.
+- Le risposte sono compresse anche su HTTPS, tranne quelle con un segreto in chiaro (link di un gruppo: creazione,
+  rotazione, ripristino), per escludere attacchi come BREACH. Non ci sono cookie: un altro sito non può far partire
+  richieste autenticate dal browser della vittima.
 - L'immagine pubblicata è la stessa scansionata da Trivy: push per digest, scansione del digest,
   solo dopo i tag. Nelle pull request la pipeline non ha permessi di scrittura.
   Le eccezioni di Trivy stanno in `.trivyignore.yaml`, ognuna con motivazione e scadenza.

@@ -37,6 +37,7 @@ public static class BackupEndpoints
         g.MapPost("/restore", Restore)
             .WithName("AdminRestoreGroup")
             .WithSummary("Ripristina un backup come gruppo NUOVO, con un link nuovo (il token in chiaro compare solo in questa risposta).")
+            .CarriesSecret()
             .WithDescription("Corpo: il file di backup come application/json, oppure multipart/form-data con un solo file nel campo 'file' (massimo 100 MB). " +
                              "Mantiene gli id del backup se nell'istanza non esistono già; se il gruppo esiste risponde 409 (code backup_group_exists; " +
                              "backup_ids_in_use se esistono già membri, movimenti o chiavi). Con newIds=true rigenera tutti gli id, rimappando i riferimenti " +

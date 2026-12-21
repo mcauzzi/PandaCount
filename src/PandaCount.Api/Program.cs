@@ -44,6 +44,7 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiProblemExceptionHandler>();
 builder.Services.AddPandaCountOpenApi();
+builder.Services.AddPandaCountCompression();
 builder.Services.AddPandaCountRateLimiting();
 builder.Services.AddPandaCountRequestTimeouts();
 builder.Services.AddPandaCountForwardedHeaders(builder.Configuration);
@@ -60,6 +61,8 @@ app.UseMiddleware<SecretPathMaskingMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseForwardedHeaders();
 app.UsePandaCountRequestLogging();
+// Prima di tutto quello che scrive una risposta: file statici, API e pagine d'errore.
+app.UseResponseCompression();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
