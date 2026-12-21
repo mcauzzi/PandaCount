@@ -140,7 +140,7 @@ import { ThemePicker } from '../shared/theme-picker';
         I dati dell'ultimo aggiornamento restano su questo dispositivo, per vederli anche senza rete, finché non rimuovi il gruppo.
       </p>
       <button type="button" class="btn btn--danger-ghost" (click)="removeCurrent()" i18n="@@group.devices.remove">
-        <app-icon name="trash" /> Rimuovi questo gruppo dal dispositivo
+        <app-icon name="trash" /> Rimuovi dal dispositivo
       </button>
     </section>
   `,

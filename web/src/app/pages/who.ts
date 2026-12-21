@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { GroupApi, type Member, unwrap } from '../core/http/api';
 import { Connectivity } from '../core/http/connectivity';
 import { canUseMember } from '../core/group/member-keys';
@@ -16,8 +16,12 @@ import { NameProtection } from '../shared/name-protection';
 @Component({
   selector: 'app-who',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Avatar, Icon, NameProtection],
+  imports: [RouterLink, Avatar, Icon, NameProtection],
   template: `
+    <!-- La prima volta bisogna scegliere; dopo si può tornare indietro senza cambiare. -->
+    @if (session.group()?.whoChosen) {
+      <a class="back" routerLink="/movimenti" i18n="@@who.back"><app-icon name="chevronLeft" /> Movimenti</a>
+    }
     <div class="page__head">
       <h1 class="page__title" i18n="@@who.title">Chi sei?</h1>
       <p class="muted" i18n="@@who.intro">

@@ -4,17 +4,15 @@ import { ApiStatus } from './core/http/api';
 import { AppUpdate } from './core/pwa/app-update';
 import { Toasts } from './core/ui/ui';
 import { ConfirmDialog } from './shared/confirm-dialog';
-import { Icon } from './shared/icon';
 
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, ConfirmDialog, Icon],
+  imports: [RouterOutlet, ConfirmDialog],
   template: `
     <router-outlet />
     @if (waitSeconds() > 0) {
       <div class="rate-limit" role="status">
-        <app-icon name="clock" />
         <span i18n="@@app.rateLimited">Troppe richieste. Riprova tra {waitSeconds(), plural, =1 {1 secondo} other {{{ waitSeconds() }} secondi}}.</span>
       </div>
     }
@@ -32,7 +30,8 @@ import { Icon } from './shared/icon';
             <button type="button" class="toast__action" (click)="a.run(); toasts.dismiss(t.id)">{{ a.label }}</button>
           }
           <button type="button" class="toast__close" aria-label="Chiudi" i18n-aria-label="@@common.close" (click)="toasts.dismiss(t.id)">
-            <app-icon name="x" />
+            <!-- Senza <app-icon>, che porterebbe tutte le icone nel bundle iniziale. -->
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M6 6l12 12M18 6L6 18" /></svg></span>
           </button>
         </div>
       }
