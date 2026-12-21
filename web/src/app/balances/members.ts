@@ -4,6 +4,7 @@ import { GroupApi, type Member, unwrap } from '../core/http/api';
 import { Connectivity } from '../core/http/connectivity';
 import { GroupSession } from '../core/group/session';
 import { offlineHintText, Toasts, inputValue } from '../core/ui/ui';
+import { UnsavedChanges } from '../core/ui/unsaved';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { NameProtection } from '../shared/name-protection';
@@ -46,8 +47,8 @@ import { PaymentForm } from './payment-form';
             </form>
           } @else {
             <app-avatar [name]="m.name" [id]="m.id" size="sm" />
-            <span class="list__main">
-              {{ m.name }}
+            <span class="list__main list__main--badges">
+              <span>{{ m.name }}</span>
               @if (m.id === session.memberId()) {
                 <span class="badge badge--primary" i18n="@@balances.members.badge.self">tu</span>
               }
@@ -96,7 +97,7 @@ import { PaymentForm } from './payment-form';
         <li class="list__item muted" i18n="@@balances.members.empty">Nessun membro.</li>
       }
     </ul>
-    <p class="muted small" i18n="@@balances.members.archivedNote">Un membro archiviato resta nei movimenti passati ma non compare più nelle scelte per i nuovi.</p>
+    <p class="muted small note-below" i18n="@@balances.members.archivedNote">Un membro archiviato resta nei movimenti passati ma non compare più nelle scelte per i nuovi.</p>
     @if (hasProtectedOthers()) {
       <p class="muted small" i18n="@@balances.members.protectedNote">Un nome protetto lo rinomina o lo archivia, e ne cambia i dati di pagamento, solo chi lo usa.</p>
     }
@@ -108,6 +109,7 @@ export class MembersPage {
   protected readonly session = inject(GroupSession);
   private readonly api = inject(GroupApi);
   private readonly toasts = inject(Toasts);
+  private readonly unsaved = inject(UnsavedChanges);
   protected readonly value = inputValue;
   protected readonly offlineHint = offlineHintText();
   protected readonly offline = inject(Connectivity).offline;
@@ -141,7 +143,8 @@ export class MembersPage {
     return parts.join(' · ');
   }
 
-  protected togglePayment(m: Member): void {
+  protected async togglePayment(m: Member): Promise<void> {
+    if (!(await this.unsaved.confirmLeave())) return;
     this.editing.set(null);
     this.paying.update((id) => (id === m.id ? null : m.id));
   }
@@ -180,7 +183,8 @@ export class MembersPage {
     }
   }
 
-  protected startEdit(m: Member): void {
+  protected async startEdit(m: Member): Promise<void> {
+    if (!(await this.unsaved.confirmLeave())) return;
     this.paying.set(null);
     this.editName.set(m.name);
     this.editing.set(m.id);

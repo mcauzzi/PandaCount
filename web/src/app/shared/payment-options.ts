@@ -6,7 +6,7 @@ import { copyLink } from './copy-link';
 import { Icon } from './icon';
 
 /**
- * Come pagare un membro (sotto un rimborso suggerito): IBAN con «Copia IBAN», link «Paga con PayPal» e la nota.
+ * Come pagare un membro (sotto un rimborso suggerito): IBAN con il pulsante per copiarlo, link «Paga con PayPal» e la nota.
  * Funziona anche offline, con i dati dei membri salvati sul dispositivo: non modifica nulla.
  */
 @Component({
@@ -17,15 +17,17 @@ import { Icon } from './icon';
   template: `
     @if (payment().iban; as iban) {
       <span class="payment-options__iban">
-        <span class="payment-options__label" i18n="@@shared.paymentOptions.ibanLabel">IBAN</span>
-        <span class="payment-options__value" data-testid="payment-iban">{{ formatIban(iban) }}</span>
+        <span>
+          <span class="payment-options__label" i18n="@@shared.paymentOptions.ibanLabel">IBAN</span>
+          <span class="payment-options__value" data-testid="payment-iban">{{ formatIban(iban) }}</span>
+        </span>
+        <button type="button" class="icon-btn" [title]="copyIbanLabel()" [attr.aria-label]="copyIbanLabel()" (click)="copyIban(iban)">
+          <app-icon name="copy" />
+        </button>
       </span>
-      <button type="button" class="btn btn--small btn--ghost" [attr.aria-label]="copyIbanLabel()" (click)="copyIban(iban)">
-        <app-icon name="copy" /> <ng-container i18n="@@shared.paymentOptions.copyIban">Copia IBAN</ng-container>
-      </button>
     }
     @if (paypalUrl(); as url) {
-      <a class="btn btn--small btn--ghost" [href]="url" target="_blank" rel="noopener noreferrer" [attr.aria-label]="paypalLabel()" data-testid="payment-paypal">
+      <a class="payment-options__link" [href]="url" target="_blank" rel="noopener noreferrer" [attr.aria-label]="paypalLabel()" data-testid="payment-paypal">
         <app-icon name="wallet" /> <ng-container i18n="@@shared.paymentOptions.paypal">Paga con PayPal</ng-container>
       </a>
     }

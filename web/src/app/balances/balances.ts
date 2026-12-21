@@ -6,6 +6,8 @@ import { formatCents } from '../core/domain/money';
 import { today } from '../core/domain/format';
 import { OfflineFirst } from '../core/offline/offline-first';
 import { OfflineStore } from '../core/offline/offline-store';
+import { EntrySaver } from '../core/offline/entry-saver';
+import { Outbox } from '../core/offline/outbox';
 import { GroupSession } from '../core/group/session';
 import { Confirm, offlineHintText, Toasts } from '../core/ui/ui';
 import { Avatar } from '../shared/avatar';
@@ -23,7 +25,7 @@ import { type MemberPayment, paymentOf } from '../core/domain/payment';
     <div class="page__head page__head--row">
       <h1 class="page__title" i18n="@@balances.title">Saldi</h1>
       <span class="row">
-        <a class="btn btn--ghost btn--small" routerLink="/statistiche" i18n="@@balances.statsLink"><app-icon name="filter" /> Statistiche</a>
+        <a class="btn btn--ghost btn--small" routerLink="/statistiche" i18n="@@balances.statsLink"><app-icon name="chart" /> Statistiche</a>
         <a class="btn btn--ghost btn--small" routerLink="/membri" i18n="@@balances.membersLink"><app-icon name="group" /> Membri</a>
       </span>
     </div>
@@ -55,7 +57,7 @@ import { type MemberPayment, paymentOf } from '../core/domain/payment';
               <span class="balance__name">
                 {{ r.memberName }}
                 @if (r.memberId === session.memberId()) {
-                  <span class="badge badge--primary" i18n="@@balances.badge.self">tu</span>
+                  <span class="badge badge--self" i18n="@@balances.badge.self">tu</span>
                 }
                 @if (r.isArchived) {
                   <span class="badge" i18n="@@balances.badge.archived">archiviato</span>
@@ -94,18 +96,32 @@ import { type MemberPayment, paymentOf } from '../core/domain/payment';
         <ul class="settlements">
           @for (s of settlements(); track s.fromMemberId + s.toMemberId) {
             <li class="settlement">
-              <span class="settlement__text" i18n="Rimborso suggerito: chi deve dare quanto a chi; devi = il debitore sei tu@@balances.settlement.text">
-                <strong>{{ name(s.fromMemberId, s.fromName) }}</strong> {isSelf(s.fromMemberId), select, true {devi} other {deve}}
+              <p class="settlement__who">
+                <span class="settlement__text">
+                  <strong>{{ name(s.fromMemberId, s.fromName) }}</strong>
+                  <app-icon name="arrowRight" /><span class="visually-hidden" i18n="Rimborso suggerito, solo per i lettori di schermo: «Anna deve dare a Bruno 12,30 €»@@balances.settlement.gives"> deve dare a </span>
+                  <strong>{{ name(s.toMemberId, s.toName) }}</strong>
+                </span>
                 <strong class="settlement__amount">{{ s.amountCents | money: session.currency() }}</strong>
-                a <strong>{{ name(s.toMemberId, s.toName) }}</strong>
-              </span>
-              @if (!session.readOnly()) {
-                <button type="button" class="btn btn--small btn--primary" [disabled]="busy() || offline()" (click)="markPaid(s)" i18n="@@balances.settlement.markPaid">
-                  <app-icon name="check" /> Segna come pagato
-                </button>
-              }
+              </p>
               @if (paymentOf(s.toMemberId); as payment) {
                 <app-payment-options [payment]="payment" [name]="s.toName" [amountCents]="s.amountCents" [currency]="session.currency()" />
+              }
+              @if (isPending(s)) {
+                <span class="badge badge--warning" data-testid="settlement-pending" i18n="@@balances.settlement.pending">Registrato, in attesa di invio</span>
+              } @else if (!session.readOnly()) {
+                <button
+                  type="button"
+                  class="btn btn--small"
+                  [class.btn--primary]="involvesSelf(s)"
+                  [class.btn--ghost]="!involvesSelf(s)"
+                  [attr.aria-label]="markPaidLabel(s)"
+                  [disabled]="busy() || offline()"
+                  (click)="markPaid(s)"
+                  i18n="@@balances.settlement.markPaid"
+                >
+                  <app-icon name="check" /> Segna come pagato
+                </button>
               }
             </li>
           }
@@ -125,6 +141,8 @@ export class BalancesPage {
   private readonly confirm = inject(Confirm);
   private readonly toasts = inject(Toasts);
   private readonly store = inject(OfflineStore);
+  private readonly saver = inject(EntrySaver);
+  private readonly outbox = inject(Outbox);
   protected readonly offline = inject(Connectivity).offline;
   protected readonly offlineHint = offlineHintText();
 
@@ -182,6 +200,20 @@ export class BalancesPage {
     return id === this.session.memberId();
   }
 
+  /** Il rimborso lo fa o lo riceve chi usa l'app: il suo pulsante è quello in evidenza. */
+  protected involvesSelf(s: Settlement): boolean {
+    return this.isSelf(s.fromMemberId) || this.isSelf(s.toMemberId);
+  }
+
+  /** Già registrato su questo dispositivo ma non ancora arrivato al server: non si registra due volte. */
+  protected isPending(s: Settlement): boolean {
+    return this.outbox.active().some(({ request: r }) => r.type === 'transfer' && r.paidById === s.fromMemberId && r.shares.length === 1 && r.shares[0].memberId === s.toMemberId && r.totalCents === s.amountCents);
+  }
+
+  protected markPaidLabel(s: Settlement): string {
+    return $localize`:@@balances.settlement.markPaidLabel:Segna come pagato: ${s.fromName}:from: a ${s.toName}:to:`;
+  }
+
   protected heroHint(cents: number): string {
     if (cents > 0) return $localize`:@@balances.hero.hintCredit:Gli altri ti devono questa cifra.`;
     if (cents < 0) return $localize`:@@balances.hero.hintDebt:Devi dare questa cifra agli altri.`;
@@ -203,13 +235,18 @@ export class BalancesPage {
     if (!ok) return;
     this.busy.set(true);
     try {
-      await unwrap(
-        this.api.client.POST('/api/entries', {
-          body: transferRequest({ date: today(), description: $localize`:Descrizione del movimento di rimborso creato da Segna come pagato@@balances.markPaid.entryDescription:Rimborso`, paidById: s.fromMemberId, totalCents: s.amountCents }, s.toMemberId),
-        }),
+      // Se la risposta non arriva il rimborso resta tra i movimenti da inviare, con la stessa chiave: niente doppioni.
+      const { queued } = await this.saver.create(
+        this.saver.prepare(
+          transferRequest({ date: today(), description: $localize`:Descrizione del movimento di rimborso creato da Segna come pagato@@balances.markPaid.entryDescription:Rimborso`, paidById: s.fromMemberId, totalCents: s.amountCents }, s.toMemberId),
+        ),
       );
-      this.toasts.show($localize`:@@balances.markPaid.done:Registrato: ${s.fromName}:from: → ${s.toName}:to: ${amount}:amount:.`, 'success');
-      this.session.changed();
+      this.toasts.show(
+        queued
+          ? $localize`:@@balances.markPaid.queued:Il server non ha risposto: il rimborso è salvato su questo dispositivo e verrà inviato appena possibile.`
+          : $localize`:@@balances.markPaid.done:Registrato: ${s.fromName}:from: → ${s.toName}:to: ${amount}:amount:.`,
+        'success',
+      );
     } catch (e) {
       this.toasts.error(e);
     } finally {
