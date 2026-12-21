@@ -37,7 +37,8 @@ l'app è già installata.
 **Senza rete** l'app si apre lo stesso e mostra i dati dell'ultimo aggiornamento: movimenti (tutti, con
 ricerca e filtri), saldi, rimborsi suggeriti, membri e le ultime 500 attività. In alto compare «Sei offline»
 con data e ora dell'ultimo aggiornamento. I saldi mostrati offline sono quelli calcolati dal server
-all'ultimo aggiornamento.
+all'ultimo aggiornamento. Con la rete, riportando l'app in primo piano i dati si aggiornano da soli se l'ultimo
+aggiornamento ha più di 90 secondi.
 
 **Movimenti nuovi senza rete.** Spese, rimborsi ed entrate si possono aggiungere anche offline, con tutte le
 modalità di divisione e la valuta estera. Il movimento resta sul dispositivo, in cima a Movimenti nella
@@ -45,7 +46,9 @@ sezione «Da inviare» con l'etichetta «In attesa di invio», e in alto compare
 entra nei saldi finché non arriva al server (la nota della sezione dice di quanto cambierà il proprio saldo).
 Finché non è partito si può aprire per correggerlo o scartarlo. I movimenti partono da soli, nell'ordine in
 cui sono stati scritti, quando torna la rete, quando si riapre l'app e quando la si riporta in primo piano;
-un avviso dice quanti ne sono arrivati. Ognuno ha una chiave generata dal dispositivo (header
+un avviso dice quanti ne sono arrivati. Nella stessa coda finiscono anche i movimenti salvati **con** la rete, e i
+rimborsi di «Segna come pagato», se il server non risponde entro 15 secondi o risponde con un errore suo (408, 5xx):
+non serve riprovare a mano. Ognuno ha una chiave generata dal dispositivo (header
 `Idempotency-Key`, vedi [docs/api.md](docs/api.md)): se la risposta si perde e l'invio si ripete, il server
 non crea un doppione. Ad app chiusa non parte nulla (la Background Sync non c'è su iOS e il service worker di
 Angular non la gestisce): si invia alla prossima apertura.
@@ -61,7 +64,7 @@ Le altre modifiche offline (correggere o eliminare movimenti già sul server, me
 non sono previste: i pulsanti sono disattivati e tornano attivi quando torna la rete.
 
 **I dati restano sul dispositivo** (IndexedDB del browser, separati per gruppo) finché il gruppo non viene
-rimosso con «Rimuovi questo gruppo dal dispositivo» nella pagina Gruppo, oppure finché il server non rifiuta
+rimosso con «Rimuovi dal dispositivo» nella pagina Gruppo, oppure finché il server non rifiuta
 il link perché è stato rigenerato: in quel caso vengono eliminati alla prima connessione (non i movimenti da
 inviare, che restano finché non arrivano, vengono scartati o si toglie il gruppo). Chi ha in mano il
 dispositivo sbloccato li può leggere, anche se nel frattempo il link è stato revocato e il dispositivo non si
@@ -69,7 +72,8 @@ dispositivo sbloccato li può leggere, anche se nel frattempo il link è stato r
 senza usare l'app.
 
 Quando esce una versione nuova compare l'avviso «È disponibile una versione nuova» con il pulsante
-**Ricarica**: l'app non si ricarica da sola, per non far perdere un form compilato a metà.
+**Ricarica**: l'app non si ricarica da sola, per non far perdere un form compilato a metà. Se c'è un form con
+modifiche non salvate, anche «Ricarica» chiede prima conferma.
 
 ## Proteggere il proprio nome
 
@@ -104,9 +108,8 @@ passkey.
   rigenerato proprio perché un estraneo aveva protetto un nome, quel nome va anche azzerato.
 - **Gruppo archiviato**: chi ha la chiave continua a usare il proprio nome in sola lettura; non si possono
   proteggere altri nomi, né aggiungere o togliere dispositivi (lo può fare solo l'amministrazione, azzerando).
-- **Offline**: la chiave resta sul dispositivo e i dati salvati si consultano come sempre. «Rimuovi questo
-  gruppo dal dispositivo» elimina anche la chiave: per riprendere il nome servirà un link personale o
-  l'azzeramento.
+- **Offline**: la chiave resta sul dispositivo e i dati salvati si consultano come sempre. «Rimuovi dal
+  dispositivo» elimina anche la chiave: per riprendere il nome servirà un link personale o l'azzeramento.
 
 Cosa protegge e cosa no: [`SECURITY.md`](SECURITY.md).
 
@@ -140,10 +143,10 @@ Lo storico delle modifiche non si riscrive mai: annullare è una **modifica nuov
 prima, e resta anch'essa nello storico (azione `reverted`, con il riferimento all'evento annullato). Per questo
 anche un annullamento si può annullare.
 
-- **Dal dettaglio di un movimento**: ogni voce dello «Storico delle modifiche» ha «Torna a com'era prima». Il
+- **Dal dettaglio di un movimento**: ogni voce dello «Storico delle modifiche» ha la freccia «Torna a com'era prima». Il
   movimento torna alla versione precedente a *quella* modifica, anche se è stato cambiato ancora dopo; sulla voce
   dell'aggiunta il movimento viene eliminato (resta ripristinabile).
-- **Dalla pagina Attività**: «Annulla» sugli eventi annullabili (movimenti, membri aggiunti, rinominati,
+- **Dalla pagina Attività**: la stessa freccia («Annulla») sugli eventi annullabili (movimenti, membri aggiunti, rinominati,
   archiviati o eliminati, importazioni). La pagina ha anche i filtri per azione, autore e periodo.
 - **Importazioni**: annullare un'importazione elimina i suoi movimenti che nessuno ha toccato dopo (quelli
   modificati restano, e vengono elencati) e toglie o archivia i membri che aveva creato e che restano senza
@@ -181,7 +184,7 @@ dispositivo, gruppo per gruppo, l'ultimo evento dello storico già visto (`local
   sincronizzazione (dopo ogni caricamento e ogni modifica). Senza rete si vede quello che c'è sul dispositivo. Se
   dall'ultima visita gli eventi sono più di quelli salvati, il numero è per difetto («500+», «almeno 500 novità»).
 - Il segno è del dispositivo, non della persona: su un altro telefono le novità si contano a parte. Si elimina con
-  «Rimuovi questo gruppo dal dispositivo».
+  «Rimuovi dal dispositivo».
 
 Logica in `web/src/app/core/audit/unseen.ts` (funzioni pure) e `web/src/app/core/audit/news.ts` (servizio); test in
 `unseen.spec.ts`, `news.spec.ts`, `news-ui.spec.ts` e l'end-to-end `web/e2e/news.e2e.ts`.
@@ -337,8 +340,7 @@ conversione di valuta (`SplitCalculator.ConvertTotal` e `Proportional`).
 l'anteprima del form: il cambio è un intero scalato di 10^8 (`BigInt`), mai un numero in virgola mobile, e i
 test (`currency.spec.ts`) passano tutti i vettori di `docs/currency-vectors.json`. Nell'API il cambio è un
 numero JSON: ha al massimo 15 cifre significative, quindi il giro client → server → client non lo cambia.
-I movimenti salvati offline prima di queste funzioni non hanno `version` né i campi della valuta: si
-leggono come movimenti nella valuta del gruppo, senza migrazioni di IndexedDB.
+I movimenti senza `version` né campi della valuta si leggono come movimenti nella valuta del gruppo.
 
 **CSP.** L'app funziona con la CSP del server senza `unsafe-inline`: nessuno stile nei componenti
 (tutti gli stili sono file globali in `src/styles/`), critical CSS inline disattivato, nessun `<base>`
@@ -354,7 +356,11 @@ nella build di produzione (non con `npm start`) e mette in cache i file dell'app
 `navigator.serviceWorker.register`: con `require-trusted-types-for 'script'` il browser la rifiuta. I dati
 offline stanno in IndexedDB (`src/app/core/offline/offline-store.ts`, database `pandacount-offline`: `groups` con un
 record per gruppo, `entries` con un record per movimento e chiave `[groupId, id]`) e li scrive
-`src/app/core/offline/offline-sync.ts` dopo ogni caricamento e ogni modifica, in una sola transazione. Lo stato
+`src/app/core/offline/offline-sync.ts` dopo ogni caricamento e ogni modifica, in una sola transazione. La
+sincronizzazione legge prima gli ultimi 20 eventi dello storico: se non ce n'è di nuovi non scarica altro, se
+riguardano solo movimenti rilegge quelli (per id) con saldi e rimborsi, in tutti gli altri casi (membri, importazioni,
+gruppo, troppi eventi, conteggio dei movimenti che non torna) riscarica il gruppo intero. Il database non si migra:
+se cambia la struttura (`DB_VERSION`) si butta e si riscarica; la coda dei movimenti da inviare è a parte. Lo stato
 offline (`src/app/core/http/connectivity.ts`) viene da `navigator.onLine` e dall'esito dell'ultima chiamata
 all'API. Per togliere il service worker da un'installazione: servire `safety-worker.js` al posto di
 `ngsw-worker.js`.
@@ -371,6 +377,15 @@ PUT, altrimenti viene segnalato il conflitto. Ogni invio dichiara il membro che 
 chiave del nome protetto se il dispositivo ce l'ha. `pending-entry.ts` calcola importi, quote ed effetto sul
 saldo come il server, per mostrarli prima dell'invio.
 
+**Form ed elenco.** I form con dati da perdere (movimento, dati di pagamento) si registrano in `UnsavedChanges`
+(`src/app/core/ui/unsaved.ts`): uscire dalla pagina, chiuderla, cambiare gruppo o ricaricare per la versione nuova
+chiede conferma se qualcosa è cambiato. Un movimento nuovo passa sempre da `EntrySaver`
+(`src/app/core/offline/entry-saver.ts`), che fissa gruppo, membro, valuta e chiave al momento del salvataggio. Lo stato
+dell'elenco (ricerca, filtri, pagine caricate, scorrimento) sta in `src/app/entries/entry-list-state.ts`, fuori dalla
+pagina: tornando da un movimento si ritrova com'era, cambiando gruppo si azzera. Icona e tinta delle spese vengono dalla
+categoria (`src/app/entries/category-look.ts`). I gruppi di scelte (`role="radiogroup"`) usano la direttiva `appRadio`
+(`src/app/shared/radio.ts`) per le frecce.
+
 **Test end-to-end.** `web/e2e/` contiene una suite Playwright con dati sintetici (Anna, Bruno, Carla):
 percorso principale (admin crea il gruppo → link → "Chi sei?" → import di spese e rimborsi → saldi →
 nuovo movimento con resto → modifica → elimina/ripristina → export) e regressioni (più schede, import con
@@ -385,7 +400,9 @@ aperto su un dispositivo con una chiave che non vale più).
 `currency-concurrency.e2e.ts` copre le quote «Importi» precompilate, un movimento in valuta estera (creazione,
 dettaglio, elenco, modifica senza perdite), il conflitto di modifica con le due scelte e la valuta del
 gruppo corretta dall'amministrazione. `payments.e2e.ts` copre i dati di pagamento: inseriti in «Membri» (con un
-IBAN sbagliato rifiutato), mostrati nei rimborsi suggeriti con «Copia IBAN» e il link PayPal, poi offline.
+IBAN sbagliato rifiutato), mostrati nei rimborsi suggeriti con «Copia IBAN» e il link PayPal, poi offline. `form-list.e2e.ts` copre il form non
+salvato, il rimborso tra due persone diverse e il ritorno all'elenco. Il progetto Playwright `mobile` (390×844, tocco)
+ripete il percorso principale e `form-list.e2e.ts`; tutto il resto gira solo con lo schermo del computer.
 Ogni test fallisce con errori di console, eccezioni non gestite o violazioni della CSP. Gira contro l'API in
 ambiente Production che serve la build (in CI nel job `e2e`):
 
@@ -526,7 +543,12 @@ senza `expectedVersion`, di due richieste arrivate nello stesso istante ne passa
   divisione in parti uguali del totale tra le persone selezionate, con gli stessi centesimi (e lo stesso
   resto) di «In parti uguali». Finché non scrivi una quota a mano, le cifre seguono il totale e le persone
   selezionate; dalla prima quota scritta a mano non vengono più toccate. «Dividi in parti uguali» le
-  ricalcola da capo. Un movimento salvato con importi esatti si riapre con i valori salvati.
+  ricalcola da capo.
+- **Modifica.** Un movimento si riapre nella modalità di divisione con cui è stato salvato, con i pesi di «Quote» o gli
+  importi scritti. Per quelli importati o salvati prima che la modalità fosse registrata, l'app la ricava dalle quote.
+- **Rimborso.** Chi dà e chi riceve sono sempre due persone diverse: scegliendo in «Da» chi era in «A» i due si
+  scambiano.
+- **Uscire senza salvare.** Se hai scritto qualcosa, uscire dal form (anche con il tasto Indietro) chiede conferma.
 - **Valuta.** Il campo «Valuta» parte dalla valuta del gruppo. Scrivendo un altro codice di tre lettere
   (l'elenco propone quelli già usati nel gruppo) compare il campo «Cambio», precompilato con l'ultimo cambio
   usato per quella valuta, e sotto l'importo l'anteprima del totale convertito («= 46,13 €»). Importo e quote
@@ -548,7 +570,8 @@ spese del gruppo in un periodo a scelta: tutto, quest'anno, questo mese o un int
 
 - **Riepilogo**: spese totali, numero di spese, media per spesa, spesa più grande (con il link al movimento),
   entrate a parte e, se ci sono, le spese in valuta estera con il totale nella valuta originale.
-- **Per categoria** e **per membro** (quanto ha pagato e quanto è la sua parte): barre orizzontali.
+- **Per categoria**: barre orizzontali. **Per membro**: una barra per quanto ha pagato, con una tacca dove arriva la sua
+  parte.
 - **Andamento per mese**: una colonna per mese, più la tabella con spese ed entrate.
 
 Contano solo le spese non eliminate; i rimborsi (trasferimenti) non sono spese e non entrano nei totali. Gli
