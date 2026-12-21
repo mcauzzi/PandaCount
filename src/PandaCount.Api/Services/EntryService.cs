@@ -407,6 +407,10 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
             errors.Add(nameof(req.Shares), "Lo stesso membro compare più volte nelle quote.");
         foreach (var s in shares.Where(s => !members.ContainsKey(s.MemberId)))
             errors.Add(nameof(req.Shares), $"Il membro {s.MemberId} non fa parte del gruppo.");
+        // Solo qui, nelle richieste: import, ripristino e annullamenti accettano i movimenti così che esistono già.
+        var recipients = shares.Where(s => req.SplitMode != SplitMode.Exact || s.AmountCents != 0).ToList();
+        if (req.Type == EntryType.Transfer && recipients.Count > 0 && recipients.All(s => s.MemberId == req.PaidById))
+            errors.Add(nameof(req.Shares), "In un trasferimento chi dà i soldi non può essere l'unico a riceverli: indica un altro membro.");
         errors.ThrowIfAny();
 
         // Ordine deterministico per distribuire i centesimi di resto: nome (ordinale), poi id.
