@@ -302,7 +302,7 @@ test('gruppi separati sul dispositivo; «Rimuovi dal dispositivo» elimina i dat
 
   // Si rimuove il gruppo aperto (Mare): restano solo i dati di Montagna.
   await page.goto('/gruppo');
-  await page.getByRole('button', { name: 'Rimuovi questo gruppo dal dispositivo' }).click();
+  await page.getByRole('button', { name: 'Rimuovi dal dispositivo' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Rimuovi' }).click();
   await page.waitForURL('**/movimenti');
   await expect(page.getByText('Rifugio')).toBeVisible();
@@ -310,7 +310,7 @@ test('gruppi separati sul dispositivo; «Rimuovi dal dispositivo» elimina i dat
 
   // Rimosso anche l'ultimo: sul dispositivo non resta nulla.
   await page.goto('/gruppo');
-  await page.getByRole('button', { name: 'Rimuovi questo gruppo dal dispositivo' }).click();
+  await page.getByRole('button', { name: 'Rimuovi dal dispositivo' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Rimuovi' }).click();
   await expect(page.getByRole('heading', { name: 'PandaCount' })).toBeVisible();
   await expect.poll(() => savedGroups(page)).toEqual({});
@@ -355,7 +355,13 @@ test("versione nuova: compare l'avviso con il pulsante per ricaricare, senza ric
   // Nessun ricaricamento automatico: il form è ancora lì.
   await expect(page.getByLabel('Descrizione')).toHaveValue('Form compilato a metà');
 
+  // «Ricarica» perderebbe il form a metà: prima lo chiede.
   await notice.getByRole('button', { name: 'Ricarica' }).click();
+  const leave = page.getByRole('dialog').filter({ hasText: 'Uscire senza salvare?' });
+  await leave.getByRole('button', { name: 'Continua a scrivere' }).click();
+  await expect(page.getByLabel('Descrizione')).toHaveValue('Form compilato a metà');
+  await notice.getByRole('button', { name: 'Ricarica' }).click();
+  await leave.getByRole('button', { name: 'Esci senza salvare' }).click();
   await expect(page.getByLabel('Descrizione')).toHaveValue('');
   await expect(page.locator('.update')).toHaveCount(0);
 });

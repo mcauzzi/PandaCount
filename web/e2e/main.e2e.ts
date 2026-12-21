@@ -62,7 +62,7 @@ test('percorso principale: admin → link → import → saldi → nuovo movimen
   await p.getByRole('button', { name: 'Anna' }).click();
   await p.waitForURL('**/movimenti');
   await p.goto('/saldi');
-  expect(await balances(p)).toEqual({ Anna: '+5,00 €', Bruno: '-5,00 €', Carla: '0,00 €' });
+  expect(await balances(p)).toEqual({ Anna: '+5,00 €', Bruno: '−5,00 €', Carla: '0,00 €' });
 
   // 5. Nuovo movimento con resto: 10,00 € in parti uguali, il centesimo va al primo in ordine (Anna).
   await p.goto('/movimenti');
@@ -94,7 +94,7 @@ test('percorso principale: admin → link → import → saldi → nuovo movimen
   await expect(p.getByRole('link', { name: 'Modifica' })).toBeVisible();
   await p.goto('/saldi');
   // Anna ha pagato 12,00 per tre: +5 + 8 = +13; Bruno -5 -4 = -9; Carla -4.
-  expect(await balances(p)).toEqual({ Anna: '+13,00 €', Bruno: '-9,00 €', Carla: '-4,00 €' });
+  expect(await balances(p)).toEqual({ Anna: '+13,00 €', Bruno: '−9,00 €', Carla: '−4,00 €' });
 
   // 8. Export dei movimenti (fetch con Authorization, poi download del blob).
   await p.goto('/gruppo');

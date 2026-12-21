@@ -283,7 +283,7 @@ test('rimuovendo il gruppo dal dispositivo si elimina anche la chiave; il gruppo
 
   // Rimozione del gruppo dal dispositivo: token, chiave e dati offline spariscono insieme.
   await page.goto('/gruppo');
-  await page.getByRole('button', { name: 'Rimuovi questo gruppo dal dispositivo' }).click();
+  await page.getByRole('button', { name: 'Rimuovi dal dispositivo' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Rimuovi' }).click();
   await page.waitForURL(/\/$/);
   expect(await page.evaluate(() => localStorage.getItem('pandacount.groups'))).toBe('[]');
