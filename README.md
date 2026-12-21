@@ -196,7 +196,7 @@ PandaCount.sln
 src/PandaCount.Api      API, migrazioni EF Core, file statici del frontend (wwwroot)
 src/PandaCount.Shared   contratti pubblici dell'API e calcolo puro delle divisioni (senza ASP.NET/EF)
 tests/PandaCount.Tests  test xUnit (unitari e di integrazione su Postgres vero)
-docs/                   api.md e openapi.json (contratto per il client TypeScript)
+docs/                   api.md e openapi.json (contratto per il client TypeScript), flussi.md (flussi d'uso)
 web/                    frontend Angular 22 (servito dall'API da wwwroot)
 ```
 
