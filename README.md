@@ -469,7 +469,28 @@ sulla lettura di `ef_migrations` (che ancora non esiste) viene scartato: non è 
 - Immagine `ghcr.io/mcauzzi/pandacount` (tag `latest` e SHA da `main`, versione dai tag `v*`).
 - Porta 8080, utente non root (UID 1654), base `aspnet` chiseled: niente shell, quindi niente
   healthcheck con `curl` dentro il container; usare `GET /healthz` dall'esterno.
+- All'avvio aspetta il database fino a un minuto (utile quando app e Postgres ripartono insieme), poi esce con un
+  errore. Con Docker Compose conviene `restart: unless-stopped` su entrambi i servizi: ripartono dopo un riavvio del
+  server o se il database torna più tardi. Una password sbagliata o un altro errore di configurazione fermano subito l'avvio.
 - Le risposte sono compresse (Brotli o gzip) dall'app: non serve farlo nel proxy.
+- **Prima di aggiornare** fai un dump del database: le migrazioni partono da sole all'avvio della versione nuova, e per
+  tornare alla vecchia serve il dump. Per esempio:
+
+  ```bash
+  docker compose exec -T db pg_dump -U pandacount -d pandacount -Fc > pandacount-$(date +%F).dump
+  docker compose pull app && docker compose up -d app
+  ```
+
+  Per tornare indietro (si perde quello che è stato scritto dopo il dump):
+
+  ```bash
+  docker compose stop app
+  docker compose exec -T db dropdb -U pandacount --force pandacount
+  docker compose exec -T db createdb -U pandacount pandacount
+  docker compose exec -T db pg_restore -U pandacount -d pandacount < pandacount-2026-12-21.dump
+  # poi rimetti in compose.yml il tag di prima e riavvia: docker compose up -d app
+  ```
+
 - Funziona con root filesystem in sola lettura e `cap_drop: ALL`. Non scrive su disco; un `tmpfs`
   su `/tmp` è comunque consigliato come rete di sicurezza.
 
