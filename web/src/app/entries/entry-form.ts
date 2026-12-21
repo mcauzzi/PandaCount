@@ -1,22 +1,25 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { ApiError, type Entry, type EntryType, GroupApi, type Member, isNetworkError, unwrap } from '../core/http/api';
 import { convertTotal } from '../core/domain/currency';
 import { entryTypeLabel, today } from '../core/domain/format';
 import { formatCents, parseAmount, parseCents } from '../core/domain/money';
 import { Connectivity } from '../core/http/connectivity';
+import { withTimeout } from '../core/http/timeout';
 import { GroupSession } from '../core/group/session';
 import { serverOrder } from '../core/domain/split';
 import { OfflineStore } from '../core/offline/offline-store';
 import { Outbox, type PendingInput } from '../core/offline/outbox';
 import { savedCategories, savedCurrencies } from '../core/offline/saved-lists';
-import { newPendingId } from '../core/offline/pending-entry';
+import { type EntryDraftToSave, EntrySaver, SAVE_TIMEOUT_MS, type SaveOutcome } from '../core/offline/entry-saver';
 import type { PendingEntry, PendingRequest } from '../core/offline/outbox-store';
 import { offlineHintText, Toasts, inputValue, messageOf } from '../core/ui/ui';
+import { UnsavedChanges } from '../core/ui/unsaved';
 import { Icon } from '../shared/icon';
+import { Radio } from '../shared/radio';
 import { CurrencyDraft, CurrencyFields } from './currency-fields';
 import { EntryConflict } from './entry-conflict';
-import { type EntryDraft, type FilledEntry, buildEntryRequest, entryRemainder, fillFromEntry, fillFromRequest } from './entry-request';
+import { type EntryDraft, type EntryRequest, type FilledEntry, buildEntryRequest, draftFingerprint, entryRemainder, fillFromEntry, fillFromRequest } from './entry-request';
 import { SplitDraft, SplitEditor } from './split-editor';
 
 /** `code` del 409 quando il movimento è cambiato dopo l'apertura del form (ProblemCodes sul server). */
@@ -25,7 +28,7 @@ export const ENTRY_CONFLICT = 'entry_conflict';
 @Component({
   selector: 'app-entry-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, CurrencyFields, SplitEditor, EntryConflict],
+  imports: [RouterLink, Icon, CurrencyFields, SplitEditor, EntryConflict, Radio],
   templateUrl: './entry-form.html',
 })
 export class EntryFormPage {
@@ -38,6 +41,7 @@ export class EntryFormPage {
   private readonly router = inject(Router);
   private readonly toasts = inject(Toasts);
   private readonly outbox = inject(Outbox);
+  private readonly saver = inject(EntrySaver);
   private readonly saved = inject(OfflineStore);
   protected readonly value = inputValue;
 
@@ -138,7 +142,20 @@ export class EntryFormPage {
   }));
   protected readonly remainder = computed(() => entryRemainder(this.draft(), this.currency.display()));
 
+  /** Quello che c'era scritto nel form all'apertura (o dopo «Ricarica»): se è cambiato, uscendo si chiede conferma. */
+  private readonly opened = signal('');
+  private readonly dirty = computed(() => this.ready() && this.opened() !== '' && this.opened() !== draftFingerprint(this.draft()));
+  /** Salvato: si esce senza domande. */
+  private done = false;
+  private closed = false;
+
   constructor() {
+    inject(DestroyRef).onDestroy(() => (this.closed = true));
+    inject(UnsavedChanges).watch({
+      // Durante il salvataggio si può cambiare pagina: il movimento arriva al server o resta tra quelli da inviare.
+      dirty: () => !this.done && !this.saving() && this.dirty(),
+      saving: () => this.saving(),
+    });
     effect(() => {
       const id = this.id();
       const pendingId = this.pendingId();
@@ -184,6 +201,7 @@ export class EntryFormPage {
         this.paidById.set(self && !self.isArchived ? self.id : (serverOrder(active)[0]?.id ?? ''));
         this.split.state.set(Object.fromEntries(active.map((m) => [m.id, { on: true, amount: '', weight: 1 }])));
       }
+      this.opened.set(draftFingerprint(this.draft()));
       this.ready.set(true);
     } catch (e) {
       this.loadError.set(messageOf(e));
@@ -248,6 +266,13 @@ export class EntryFormPage {
     return this.id() || this.pendingId() ? $localize`:@@entries.form.submit.edit:Salva modifiche` : $localize`:@@entries.form.submit.add:Aggiungi`;
   }
 
+  /** Chi dà e chi riceve sono sempre persone diverse: scegliendo in «Da» chi era in «A», i due si scambiano. */
+  protected setPayer(memberId: string): void {
+    const previous = this.paidById();
+    this.paidById.set(memberId);
+    if (memberId === this.transferTo()) this.transferTo.set(this.simpleTransfer() ? previous : '');
+  }
+
   protected setType(t: EntryType): void {
     this.type.set(t);
     if (t === 'transfer' && !this.description().trim()) this.description.set(this.transferDescription);
@@ -279,6 +304,7 @@ export class EntryFormPage {
       }
       this.original.set(e);
       this.fill(e);
+      this.opened.set(draftFingerprint(this.draft()));
       this.touched.set(false);
     } catch (err) {
       this.serverError.set(messageOf(err));
@@ -288,36 +314,35 @@ export class EntryFormPage {
   }
 
   private async submit(overwrite: boolean): Promise<void> {
+    if (this.saving()) return;
     this.touched.set(true);
     this.serverError.set('');
+    const id = this.id();
+    const pendingId = this.pendingId();
     const req = buildEntryRequest(this.draft(), {
       keptCategory: this.original()?.category ?? this.pendingRequest()?.category ?? null,
       // In modifica: il server rifiuta con 409 se il movimento è cambiato da quando è stato aperto.
-      expectedVersion: this.id() && !overwrite ? (this.original()?.version ?? null) : null,
+      expectedVersion: id && !overwrite ? (this.original()?.version ?? null) : null,
     });
     if (typeof req === 'string') {
       this.serverError.set(req);
       return;
     }
+    // Gruppo, membro, valuta e nomi di adesso: durante l'attesa si può passare a un'altra pagina o a un altro gruppo.
+    const draft = this.saver.prepare(req);
     this.saving.set(true);
     this.conflict.set(false);
-    const id = this.id();
-    const pendingId = this.pendingId();
-    // Movimento nuovo: la chiave di idempotenza nasce qui, così un invio di cui si perde la risposta, rimesso
-    // in coda, non diventa un doppione.
-    const key = newPendingId();
     try {
-      if (pendingId) return await this.savePending(req, pendingId);
-      if (!id && this.offline()) return await this.savePending(req);
-      const saved = id
-        ? await unwrap(this.api.client.PUT('/api/entries/{id}', { params: { path: { id } }, body: req }))
-        : await unwrap(this.api.client.POST('/api/entries', { params: { header: { 'Idempotency-Key': key } }, body: req }));
-      this.session.changed();
-      this.toasts.show(id ? $localize`:@@entries.form.saved:Modifiche salvate.` : $localize`:@@entries.form.added:Movimento aggiunto.`, 'success');
-      await this.router.navigate(['/movimenti', saved.id], { replaceUrl: true });
+      if (id) await this.update(id, req);
+      else if (pendingId) await this.updatePending(pendingId, draft.input);
+      else await this.create(draft);
     } catch (err) {
-      // La rete è caduta mentre si aggiungeva: il movimento va in coda con la stessa chiave (forse è già arrivato).
-      if (!id && !pendingId && isNetworkError(err)) await this.savePending(req, undefined, key).catch((e: unknown) => this.serverError.set(messageOf(e)));
+      // Il form non c'è più (si è cambiata pagina durante l'attesa): un movimento nuovo rifiutato resta tra
+      // quelli da inviare, con il motivo; per una modifica resta l'avviso.
+      if (this.closed) {
+        if (!id && !pendingId) await this.saver.keep(draft).catch((e: unknown) => this.toasts.error(e));
+        else this.toasts.error(err);
+      }
       // Il form resta com'è: l'utente sceglie se ricaricare o sovrascrivere.
       else if (err instanceof ApiError && err.status === 409 && err.code === ENTRY_CONFLICT) this.conflict.set(true);
       else this.serverError.set(messageOf(err));
@@ -326,26 +351,44 @@ export class EntryFormPage {
     }
   }
 
-  /**
-   * Salva sul dispositivo, nella coda dei movimenti da inviare: un movimento nuovo (`sentKey`: chiave di un
-   * invio già partito) o la correzione di uno già in coda (`pendingId`). Parte da solo appena c'è la rete.
-   */
-  private async savePending(req: PendingRequest, pendingId?: string, sentKey?: string): Promise<void> {
-    const groupId = this.session.group()?.groupId;
-    if (!groupId) return;
-    const names: Record<string, string> = {};
-    for (const memberId of [req.paidById, ...req.shares.map((s) => s.memberId)]) names[memberId] = this.session.memberName(memberId);
-    const input: PendingInput = { memberId: this.session.memberId(), groupCurrency: this.session.currency(), request: req, names };
-    if (pendingId) {
-      if (!(await this.outbox.edit(pendingId, input))) throw new Error(pendingGoneMessage());
-    } else await this.outbox.add(groupId, input, sentKey);
-    this.toasts.show(
-      sentKey
-        ? $localize`:@@entries.form.queuedAfterError:Connessione persa: il movimento è salvato su questo dispositivo e verrà inviato appena possibile.`
-        : $localize`:@@entries.form.queued:Salvato su questo dispositivo: verrà inviato appena c'è la rete.`,
-      'success',
+  private async update(id: string, body: EntryRequest): Promise<void> {
+    const saved = await withTimeout(SAVE_TIMEOUT_MS, (signal) =>
+      unwrap(this.api.client.PUT('/api/entries/{id}', { params: { path: { id } }, body, signal })),
     );
-    await this.router.navigate(['/movimenti'], { replaceUrl: true });
+    this.session.changed();
+    await this.finish($localize`:@@entries.form.saved:Modifiche salvate.`, ['/movimenti', saved.id]);
+  }
+
+  /** Movimento nuovo: arriva al server, oppure resta tra quelli da inviare (EntrySaver). */
+  private async create(draft: EntryDraftToSave): Promise<void> {
+    const outcome = await this.saver.create(draft);
+    if (outcome.entry) await this.finish($localize`:@@entries.form.added:Movimento aggiunto.`, ['/movimenti', outcome.entry.id]);
+    else await this.finish(queuedText(outcome.queued), ['/movimenti']);
+  }
+
+  /** Correzione di un movimento ancora da inviare: resta in coda e parte da solo appena c'è la rete. */
+  private async updatePending(pendingId: string, input: PendingInput): Promise<void> {
+    if (!(await this.outbox.edit(pendingId, input))) throw new Error(pendingGoneMessage());
+    await this.finish(queuedText('offline'), ['/movimenti']);
+  }
+
+  private async finish(message: string, target: string[]): Promise<void> {
+    this.done = true;
+    this.toasts.show(message, 'success');
+    // Chi nel frattempo ha aperto un'altra pagina resta dov'è.
+    if (!this.closed) await this.router.navigate(target, { replaceUrl: true });
+  }
+}
+
+/** Avviso per un movimento nuovo rimasto sul dispositivo, secondo il motivo. */
+function queuedText(reason: NonNullable<SaveOutcome['queued']>): string {
+  switch (reason) {
+    case 'offline':
+      return $localize`:@@entries.form.queued:Salvato su questo dispositivo: verrà inviato appena c'è la rete.`;
+    case 'network':
+      return $localize`:@@entries.form.queuedAfterError:Connessione persa: il movimento è salvato su questo dispositivo e verrà inviato appena possibile.`;
+    case 'server':
+      return $localize`:@@entries.form.queuedAfterServerError:Il server non risponde correttamente: il movimento è salvato su questo dispositivo e verrà inviato appena possibile.`;
   }
 }
 
