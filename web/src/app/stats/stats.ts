@@ -10,6 +10,7 @@ import { type PeriodKind, type Stats, barPercent, computeStats, fillMonths, form
 import { inputValue } from '../core/ui/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
+import { Radio } from '../shared/radio';
 import { DayPipe, MoneyPipe, MonthPipe } from '../shared/pipes';
 
 /** Etichette sotto le colonne dei mesi: al massimo queste, le altre si leggono nella tabella. */
@@ -23,7 +24,7 @@ const MAX_MONTH_LABELS = 6;
 @Component({
   selector: 'app-stats',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, Avatar, MoneyPipe, MonthPipe, DayPipe],
+  imports: [RouterLink, Icon, Avatar, MoneyPipe, MonthPipe, DayPipe, Radio],
   template: `
     <a class="back" routerLink="/saldi" i18n="@@stats.back"><app-icon name="chevronLeft" /> Saldi</a>
     <div class="page__head">
@@ -33,7 +34,7 @@ const MAX_MONTH_LABELS = 6;
     <section class="card statistics__period" aria-label="Periodo" i18n-aria-label="@@stats.period.ariaLabel">
       <div class="segmented segmented--full" role="radiogroup" aria-label="Periodo" i18n-aria-label="@@stats.period.ariaLabel">
         @for (p of periods; track p.value) {
-          <button type="button" role="radio" class="segmented__item" [attr.aria-checked]="kind() === p.value" (click)="kind.set(p.value)">
+          <button type="button" class="segmented__item" [appRadio]="kind() === p.value" (click)="kind.set(p.value)">
             {{ p.label }}
           </button>
         }
@@ -69,7 +70,7 @@ const MAX_MONTH_LABELS = 6;
 
       <section class="card" aria-labelledby="st-riepilogo">
         <h2 class="card__title" id="st-riepilogo" i18n="@@stats.summary.title">Riepilogo</h2>
-        <dl class="statistics__tiles">
+        <dl class="statistics__tiles" [class.statistics__tiles--even]="s.incomeCount">
           <div class="statistics__tile statistics__tile--main">
             <dt i18n="@@stats.summary.total">Spese totali</dt>
             <dd data-testid="stats-total">{{ s.expensesCents | money: s.currency }}</dd>
@@ -160,20 +161,20 @@ const MAX_MONTH_LABELS = 6;
                       <span class="badge" i18n="@@stats.members.badge.archived">archiviato</span>
                     }
                   </span>
-                  <p class="statistics__measure">
-                    <span class="muted small" i18n="@@stats.members.paidLabel">Ha pagato</span>
-                    <strong class="statistics__amount" data-testid="stats-paid">{{ m.paidCents | money: s.currency }}</strong>
-                    <span class="statistics__track" aria-hidden="true">
-                      <span class="statistics__bar statistics__bar--paid" [style.width.%]="m.paidPct"></span>
-                    </span>
-                  </p>
-                  <p class="statistics__measure">
-                    <span class="muted small" i18n="@@stats.members.shareLabel">La sua parte</span>
-                    <strong class="statistics__amount" data-testid="stats-share">{{ m.shareCents | money: s.currency }}</strong>
-                    <span class="statistics__track" aria-hidden="true">
-                      <span class="statistics__bar statistics__bar--share" [style.width.%]="m.sharePct"></span>
-                    </span>
-                  </p>
+                  <dl class="statistics__pair">
+                    <div>
+                      <dt i18n="@@stats.members.paidLabel">Ha pagato</dt>
+                      <dd class="statistics__amount" data-testid="stats-paid">{{ m.paidCents | money: s.currency }}</dd>
+                    </div>
+                    <div>
+                      <dt i18n="@@stats.members.shareLabel">La sua parte</dt>
+                      <dd class="statistics__amount" data-testid="stats-share">{{ m.shareCents | money: s.currency }}</dd>
+                    </div>
+                  </dl>
+                  <span class="statistics__track statistics__track--pair" aria-hidden="true">
+                    <span class="statistics__bar" [style.width.%]="m.paidPct"></span>
+                    <span class="statistics__mark" [style.inset-inline-start.%]="m.sharePct"></span>
+                  </span>
                 </li>
               }
             </ul>
@@ -283,7 +284,7 @@ export class StatsPage {
     }));
   });
 
-  /** Una sola scala per le due barre di ogni membro: si confrontano tra loro e tra membri. */
+  /** Una sola scala per barra (ha pagato) e tacca (la sua parte): si confrontano tra loro e tra membri. */
   protected readonly members = computed(() => {
     const s = this.stats();
     if (!s) return [];
