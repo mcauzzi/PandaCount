@@ -687,6 +687,7 @@ export interface components {
             /** Format: date-time */
             deletedAt: null | string;
             shares: components["schemas"]["BackupShareDto"][];
+            splitMode?: null | components["schemas"]["SplitMode"];
         };
         BackupGroupDto: {
             /** Format: uuid */
@@ -727,6 +728,8 @@ export interface components {
             amountCents: number;
             /** Format: int64 */
             originalAmountCents: null | number;
+            /** Format: int32 */
+            weight?: null | number;
         };
         BalanceDto: {
             /** Format: uuid */
@@ -809,6 +812,7 @@ export interface components {
             originalTotalCents?: null | number;
             /** Format: double */
             exchangeRate?: null | number;
+            splitMode?: null | components["schemas"]["SplitMode"];
         };
         EntryRequest: {
             /** Format: date */
@@ -836,6 +840,8 @@ export interface components {
             amountCents: number;
             /** Format: int64 */
             originalAmountCents?: null | number;
+            /** Format: int32 */
+            weight?: null | number;
         };
         /** @enum {unknown} */
         EntryType: "expense" | "transfer" | "income";
