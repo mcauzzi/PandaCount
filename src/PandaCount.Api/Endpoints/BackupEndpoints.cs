@@ -25,7 +25,8 @@ public static class BackupEndpoints
                              "Contiene però tutti i dati del gruppo: va custodito come il database.")
             .Produces<GroupBackupDto>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .WithRequestTimeout(RequestTimeouts.Long);
 
         g.MapPost("/restore", Restore)
             .WithName("AdminRestoreGroup")
@@ -67,7 +68,7 @@ public static class BackupEndpoints
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .WithMetadata(new RequestSizeLimitAttribute(BackupService.MaxFileBytes))
-            .WithRequestTimeout(RequestTimeouts.Import)
+            .WithRequestTimeout(RequestTimeouts.Long)
             .DisableAntiforgery();
     }
 
