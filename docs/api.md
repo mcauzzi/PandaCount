@@ -68,9 +68,12 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
 |---|---|---|---|
 | GET | `/api/members?includeArchived=true` | | `MemberDto[]` ordinati per nome |
 | GET | `/api/members/{id}` | | `MemberDto` |
-| POST | `/api/members` | `CreateMemberRequest` | `201 MemberDto` (409 se il nome esiste già) |
-| PUT | `/api/members/{id}` | `UpdateMemberRequest` | `MemberDto` (rinomina/archivia/dati di pagamento); `403` `member_protected` se il membro è protetto e la richiesta non ha la sua chiave |
+| POST | `/api/members` | `CreateMemberRequest` | `201 MemberDto` (409 se il nome esiste già: maiuscole e minuscole non contano) |
+| PUT | `/api/members/{id}` | `UpdateMemberRequest` | `MemberDto` (rinomina/archivia/dati di pagamento); `409` se il nome nuovo è di un altro membro; `403` `member_protected` se il membro è protetto e la richiesta non ha la sua chiave |
 | DELETE | `/api/members/{id}` | | `204`; `409` se ha movimenti (va archiviato); `403` `member_protected` come sopra |
+
+I nomi si salvano senza spazi esterni e in forma Unicode NFC (anche da import e ripristino); quello nella risposta può
+quindi essere diverso, byte per byte, da quello inviato.
 
 #### Dati di pagamento
 
@@ -481,9 +484,13 @@ AuditEventDto    { id, createdAt, actor, actorMemberId|null, action, entityType,
    entityType = entry | member | import | group
 
 ImportResultDto  { dryRun, imported, totalRows, entriesToImport, duplicates, newMembers: string[],
-                   errors: { row, message, file|null }[], skippedDeleted }
+                   errors: { row, message, file|null }[], skippedDeleted,
+                   matchedMembers?: { fileName, memberId, memberName, renamed }[]|null }
                    // row parte da 1 in ogni file; 0 = errore sul file intero; file = nome nel multipart
                    // totalRows = entriesToImport + duplicates + skippedDeleted
+                   // matchedMembers: nomi del file che vanno a un membro che oggi si chiama in un altro modo;
+                   // renamed = si chiamava così prima di essere rinominato, altrimenti cambiano solo le maiuscole.
+                   // Null se ci sono errori
 
 PagedResult<T>   { items: T[], page, pageSize, totalCount }
 

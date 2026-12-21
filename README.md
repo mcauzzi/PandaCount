@@ -576,7 +576,10 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 - Tutto o niente: se una riga è sbagliata (quote ≠ totale, data non valida, tipo sconosciuto...)
   non si importa nulla e la risposta (`422`) elenca le righe da correggere.
 - Si può rilanciare: i movimenti identici già presenti vengono contati come duplicati e saltati.
-- I membri mancanti vengono creati per nome. Emoji e caratteri non ASCII restano come sono.
+- I nomi del file si abbinano ai membri senza badare alle maiuscole. Se un membro è stato **rinominato** dopo un primo
+  import, il nome vecchio nel file va ancora a lui (lo dice lo storico, solo se il caso non è ambiguo: un solo membro
+  ha avuto quel nome e il file non usa anche quello attuale); l'anteprima elenca questi abbinamenti
+  (`matchedMembers`). Gli altri nomi diventano membri nuovi. Emoji e caratteri non ASCII restano come sono.
 - **Non committare i file esportati da Tricount**: contengono dati personali (il `.gitignore`
   esclude `tricount*.json` e `*_expenses.json`).
 

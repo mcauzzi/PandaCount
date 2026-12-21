@@ -5559,6 +5559,30 @@
           }
         }
       },
+      "ImportMatchedMemberDto": {
+        "required": [
+          "fileName",
+          "memberId",
+          "memberName",
+          "renamed"
+        ],
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string"
+          },
+          "memberId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "memberName": {
+            "type": "string"
+          },
+          "renamed": {
+            "type": "boolean"
+          }
+        }
+      },
       "ImportResultDto": {
         "required": [
           "dryRun",
@@ -5605,6 +5629,15 @@
           "skippedDeleted": {
             "type": "integer",
             "format": "int32"
+          },
+          "matchedMembers": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ImportMatchedMemberDto"
+            }
           }
         }
       },

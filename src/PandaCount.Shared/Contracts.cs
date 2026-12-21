@@ -404,6 +404,13 @@ public sealed record AuditEventDto(
 /// <summary>Errore di una riga dell'import. <c>Row</c> parte da 1 (0 = errore sul file intero); <c>File</c> è il nome del file nel multipart.</summary>
 public sealed record ImportRowError(int Row, string Message, string? File = null);
 
+/// <summary>
+/// Nome del file abbinato a un membro esistente che si chiama in un altro modo: <c>MemberName</c> è il nome attuale.
+/// <c>Renamed</c> = il membro si chiamava come nel file e poi è stato rinominato; altrimenti cambiano solo le maiuscole.
+/// </summary>
+public sealed record ImportMatchedMemberDto(string FileName, Guid MemberId, string MemberName, bool Renamed);
+
+/// <summary><c>MatchedMembers</c>: i nomi del file che non sono scritti come quelli dei membri a cui vanno.</summary>
 public sealed record ImportResultDto(
     bool DryRun,
     bool Imported,
@@ -412,4 +419,5 @@ public sealed record ImportResultDto(
     int Duplicates,
     IReadOnlyList<string> NewMembers,
     IReadOnlyList<ImportRowError> Errors,
-    int SkippedDeleted);
+    int SkippedDeleted,
+    IReadOnlyList<ImportMatchedMemberDto>? MatchedMembers = null);

@@ -117,6 +117,7 @@ internal sealed class BackupParser(Func<Guid, Guid> mapId, bool remapSnapshots)
     {
         var result = new List<BackupMemberDto>(array.GetArrayLength());
         var ids = new HashSet<Guid>();
+        // Qui «Anna» e «anna» sono diversi, come nell'indice unico: il backup di un gruppo che li ha entrambi si ripristina.
         var names = new HashSet<string>(StringComparer.Ordinal);
         var index = 0;
         foreach (var el in array.EnumerateArray())
@@ -126,7 +127,8 @@ internal sealed class BackupParser(Func<Guid, Guid> mapId, bool remapSnapshots)
             if (!IsObject(el, path, what)) continue;
             var before = _errorCount;
             var id = Id(el, "id", path, what);
-            var name = Text(el, "name", path, what, MemberService.MaxNameLength, required: true);
+            var name = Text(el, "name", path, what, MemberService.MaxNameLength, required: true) is { } text ? MemberNames.Normalize(text) : null;
+            if (name?.Length > MemberService.MaxNameLength) Fail(path, $"{what}: «name» supera i {MemberService.MaxNameLength} caratteri.");
             var createdAt = Time(el, "createdAt", path, what, required: true);
             var archivedAt = Time(el, "archivedAt", path, what, required: false);
             var payment = Payment(el, path, what);
