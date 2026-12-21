@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { GroupApi, type Member } from '../core/http/api';
 import { Connectivity } from '../core/http/connectivity';
 import { GroupSession } from '../core/group/session';
-import { Toasts } from '../core/ui/ui';
+import { Confirm, Toasts } from '../core/ui/ui';
 import { PaymentForm } from './payment-form';
 
 @Component({
@@ -114,5 +114,25 @@ describe('PaymentForm', () => {
     expect(input('note').getAttribute('aria-invalid')).toBe('true');
     expect(el.querySelector('#payment-note-help')?.textContent?.trim()).toBe('La nota contiene caratteri non ammessi.');
     expect(fixture.componentInstance.closed).toBe(0);
+  });
+
+  it('«Annulla» con modifiche non salvate chiede conferma; senza modifiche chiude e basta', async () => {
+    const { fixture, el, type } = setup(() => ok({}));
+    const confirm = TestBed.inject(Confirm);
+    const cancel = Array.from(el.querySelectorAll('button')).find((b) => b.textContent.includes('Annulla'))!;
+    const click = async () => {
+      cancel.click();
+      await new Promise((r) => setTimeout(r));
+    };
+    type('note', 'Satispay');
+    await click();
+    expect(confirm.pending()?.title).toBe('Uscire senza salvare?');
+    confirm.close(false);
+    await new Promise((r) => setTimeout(r));
+    expect(fixture.componentInstance.closed).toBe(0);
+    type('note', 'Contanti');
+    await click();
+    expect(confirm.pending()).toBeNull();
+    expect(fixture.componentInstance.closed).toBe(1);
   });
 });

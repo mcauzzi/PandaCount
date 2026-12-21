@@ -9,7 +9,7 @@ import {
   signal,
 } from '@angular/core';
 import { APP_BASE_HREF } from '@angular/common';
-import { NavigationEnd, Router, provideRouter, withComponentInputBinding, withInMemoryScrolling } from '@angular/router';
+import { NavigationEnd, Router, provideRouter, withComponentInputBinding, withInMemoryScrolling, withRouterConfig } from '@angular/router';
 import { provideServiceWorker } from '@angular/service-worker';
 import { NEVER } from 'rxjs';
 import { routes } from './app.routes';
@@ -72,7 +72,13 @@ export function appConfig(pending: PendingLink): ApplicationConfig {
   return {
     providers: [
       provideBrowserGlobalErrorListeners(),
-      provideRouter(routes, withComponentInputBinding(), withInMemoryScrolling({ scrollPositionRestoration: 'enabled' })),
+      provideRouter(
+        routes,
+        withComponentInputBinding(),
+        withInMemoryScrolling({ scrollPositionRestoration: 'enabled' }),
+        // «Indietro» annullato (modifiche non salvate): la cronologia del browser torna dov'era.
+        withRouterConfig({ canceledNavigationResolution: 'computed' }),
+      ),
       // Niente <base href> in index.html: la CSP ha base-uri 'none'. Script e stili usano URL assoluti (deployUrl).
       { provide: APP_BASE_HREF, useValue: '/' },
       { provide: PENDING_LINK, useValue: pending },

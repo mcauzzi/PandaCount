@@ -30,4 +30,32 @@ describe('ConfirmDialog', () => {
     expect(await answer).toBe(false);
     fixture.nativeElement.remove();
   });
+
+  it('la chiusura della domanda precedente non risponde a quella nuova; Esc sì', async () => {
+    const fixture = TestBed.createComponent(ConfirmDialog);
+    const dialog = (fixture.nativeElement as HTMLElement).querySelector('dialog')!;
+    // jsdom non ha showModal/close: come nel browser, l'evento close arriva in un secondo momento.
+    dialog.showModal = () => dialog.setAttribute('open', '');
+    dialog.close = () => {
+      dialog.removeAttribute('open');
+      setTimeout(() => dialog.dispatchEvent(new Event('close')));
+    };
+    const confirm = TestBed.inject(Confirm);
+    const render = async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+    };
+    const first = confirm.ask({ title: 'Prima', confirmLabel: 'Sì' });
+    await render();
+    confirm.close(true);
+    fixture.detectChanges();
+    expect(await first).toBe(true);
+    const second = confirm.ask({ title: 'Seconda', confirmLabel: 'Sì' });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(confirm.pending()?.title).toBe('Seconda');
+    await render();
+    // Esc: è il browser a chiudere la finestra.
+    dialog.close();
+    expect(await second).toBe(false);
+  });
 });

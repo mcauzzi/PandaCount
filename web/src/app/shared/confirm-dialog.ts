@@ -20,7 +20,7 @@ import { Confirm, inputValue } from '../core/ui/ui';
             </label>
           }
           <div class="dialog__actions">
-            <button #cancel type="button" class="btn btn--ghost" (click)="confirm.close(false)" i18n="@@common.cancel">Annulla</button>
+            <button #cancel type="button" class="btn btn--ghost" (click)="confirm.close(false)">{{ p.cancelLabel ?? cancelText }}</button>
             <button
               type="submit"
               class="btn"
@@ -39,10 +39,13 @@ import { Confirm, inputValue } from '../core/ui/ui';
 export class ConfirmDialog {
   protected readonly confirm = inject(Confirm);
   protected readonly typed = signal('');
+  protected readonly cancelText = $localize`:@@common.cancel:Annulla`;
   protected readonly value = inputValue;
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private readonly cancel = viewChild<ElementRef<HTMLButtonElement>>('cancel');
   private readonly injector = inject(Injector);
+  /** La finestra si sta chiudendo perché c'è già una risposta, non con Esc. */
+  private answered = false;
 
   constructor() {
     effect(() => {
@@ -60,7 +63,10 @@ export class ConfirmDialog {
           },
           { injector: this.injector },
         );
-      } else if (el.open) el.close();
+      } else if (el.open) {
+        this.answered = true;
+        el.close();
+      }
     });
   }
 
@@ -72,6 +78,11 @@ export class ConfirmDialog {
   }
 
   protected onClose(): void {
+    // L'evento close arriva dopo: chiusa con un pulsante, non deve rispondere «no» a una domanda fatta intanto.
+    if (this.answered) {
+      this.answered = false;
+      return;
+    }
     if (this.confirm.pending()) this.confirm.close(false);
   }
 }

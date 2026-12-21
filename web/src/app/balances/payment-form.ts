@@ -12,6 +12,7 @@ import {
   paypalMeError,
 } from '../core/domain/payment';
 import { inputValue, Toasts } from '../core/ui/ui';
+import { UnsavedChanges } from '../core/ui/unsaved';
 
 /**
  * Dati di pagamento di un membro (pagina Membri): IBAN, nome PayPal.me e una nota. Il server valida comunque;
@@ -97,7 +98,7 @@ import { inputValue, Toasts } from '../core/ui/ui';
       </label>
       <div class="row">
         <button type="submit" class="btn btn--primary" [disabled]="busy() || offline()" i18n="@@common.save">Salva</button>
-        <button type="button" class="btn btn--ghost" (click)="closed.emit()" i18n="@@common.cancel">Annulla</button>
+        <button type="button" class="btn btn--ghost" (click)="cancel()" i18n="@@common.cancel">Annulla</button>
       </div>
     </form>
   `,
@@ -129,11 +130,28 @@ export class PaymentForm implements OnInit {
     () => (this.submitted() ? paypalMeError(this.paypal()) : null) ?? this.serverErrors()['payment.paypalMe'] ?? null,
   );
 
+  /** I dati all'apertura del form: se sono cambiati, chiudendo si chiede conferma. */
+  private initial = '';
+  private readonly unsaved = inject(UnsavedChanges);
+
+  constructor() {
+    this.unsaved.watch({ dirty: () => !this.busy() && this.content() !== this.initial, saving: () => this.busy() });
+  }
+
+  private content(): string {
+    return JSON.stringify([normalizeIban(this.iban()), this.paypal().trim(), this.note().trim()]);
+  }
+
+  protected async cancel(): Promise<void> {
+    if (await this.unsaved.confirmLeave()) this.closed.emit();
+  }
+
   ngOnInit(): void {
     const p = this.member().payment;
     this.iban.set(p?.iban ? formatIban(p.iban) : '');
     this.paypal.set(p?.paypalMe ?? '');
     this.note.set(p?.note ?? '');
+    this.initial = this.content();
   }
 
   protected formLabel(): string {
@@ -159,6 +177,7 @@ export class PaymentForm implements OnInit {
     this.busy.set(true);
     try {
       await unwrap(this.api.client.PUT('/api/members/{id}', { params: { path: { id: this.member().id } }, body: { payment } }));
+      this.initial = this.content();
       await this.session.reloadMembers();
       this.session.changed();
       this.toasts.show($localize`:@@balances.payment.saved:Dati di pagamento aggiornati.`, 'success');
