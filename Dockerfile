@@ -4,7 +4,7 @@
 # aggiorna solo i FROM letterali, non i default degli ARG usati in FROM ${...}.
 
 # --- Frontend Angular ------------------------------------------------------------------------
-FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS web
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS web
 WORKDIR /web
 ENV NG_CLI_ANALYTICS=false CI=true
 # Dipendenze esatte da package-lock.json, senza script di installazione.
