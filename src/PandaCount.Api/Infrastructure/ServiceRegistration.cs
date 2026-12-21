@@ -11,6 +11,7 @@ public static class ServiceRegistration
         services.Configure<AdminOptions>(config.GetSection("Admin"));
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<FailedAccessLimiter>();
+        services.AddSingleton<GroupTokenIndex>();
 
         // Per richiesta: gruppo e attore li imposta AccessTokenMiddleware, i servizi li leggono.
         services.AddScoped<GroupContext>();

@@ -22,6 +22,15 @@ public static class GroupRules
             throw ApiProblemException.Conflict("Il membro ha dei movimenti: non si può eliminare, ma puoi archiviarlo.");
     }
 
+    /// <summary>Il nome non è di un altro membro del gruppo, nemmeno con maiuscole diverse (409).</summary>
+    public static async Task EnsureMemberNameFreeAsync(PandaCountDbContext db, Guid groupId, string name, Guid? exceptId, CancellationToken ct)
+    {
+        // Confronto in memoria, con le stesse regole ovunque: quelle di Postgres dipendono dalla collation.
+        var others = await db.Members.IgnoreQueryFilters().Where(m => m.GroupId == groupId && m.Id != exceptId).Select(m => m.Name).ToListAsync(ct);
+        if (others.FirstOrDefault(n => MemberNames.Comparer.Equals(MemberNames.Normalize(n), name)) is { } taken)
+            throw ApiProblemException.Conflict($"Esiste già un membro che si chiama \"{taken}\".");
+    }
+
     /// <summary>
     /// La valuta del gruppo è solo un'etichetta (gli importi non si convertono), ma un movimento in valuta estera non
     /// può avere come valuta originale quella del gruppo: se qualche movimento usa <paramref name="currency"/> come

@@ -21,7 +21,7 @@ builder.WebHost.ConfigureKestrel(k =>
     k.Limits.MaxRequestBodySize = BodySizeLimitMiddleware.DefaultLimit; // 1 MB; l'import ha un limite dedicato di 5 MB
 });
 // Opzioni di tutte le form multipart, cioè dell'import (limite ImportService.MaxFileBytes): il ripristino del
-// backup ha un file più grande e legge la form con opzioni sue (BackupEndpoints).
+// backup ha un file più grande e legge il multipart da solo (BackupEndpoints).
 builder.Services.Configure<FormOptions>(o =>
 {
     o.MultipartBodyLengthLimit = ImportService.MaxFileBytes;
@@ -44,6 +44,7 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiProblemExceptionHandler>();
 builder.Services.AddPandaCountOpenApi();
+builder.Services.AddPandaCountCompression();
 builder.Services.AddPandaCountRateLimiting();
 builder.Services.AddPandaCountRequestTimeouts();
 builder.Services.AddPandaCountForwardedHeaders(builder.Configuration);
@@ -60,6 +61,8 @@ app.UseMiddleware<SecretPathMaskingMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseForwardedHeaders();
 app.UsePandaCountRequestLogging();
+// Prima di tutto quello che scrive una risposta: file statici, API e pagine d'errore.
+app.UseResponseCompression();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 

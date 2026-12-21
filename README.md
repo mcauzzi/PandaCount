@@ -427,7 +427,7 @@ Solo variabili d'ambiente (o `appsettings`).
 | `TZ` | no | Fuso orario per date e ore nei CSV (es. `Europe/Rome`). |
 | `Serilog__MinimumLevel__Default` | no | Livello di log (`Information` di default). Anche `Serilog__MinimumLevel__Override__<categoria>`. |
 | `Serilog__Json` | no | `true`/`false`: forza il formato JSON. Default: JSON fuori da Development, testo leggibile in Development. |
-| `Access__FailedAttemptsPerMinute` | no | Tentativi con token sbagliato per IP al minuto (default 10), poi `429`. |
+| `Access__FailedAttemptsPerMinute` | no | Tentativi con token sbagliato per IP al minuto (default 10), poi `429`. Oltre il limite i rifiuti non finiscono più nei log uno per uno: un solo avviso al minuto per IP. |
 | `Access__RequestsPerMinutePerToken` | no | Limite generale per token (default 600/min). |
 | `Access__ImportExportPerMinute` | no | Import ed export per token (default 20/min). |
 | `OpenApi__Enabled` | no | Espone `/openapi/v1.json` anche fuori da Development (default no). |
@@ -450,14 +450,16 @@ environment:
   quindi un client non può falsificare il proprio IP.
 - Da un proxy dichiarato si usa solo l'ultimo indirizzo di `X-Forwarded-For` (un solo livello di proxy).
 - Il limite sui tentativi con token sbagliato (`Access__FailedAttemptsPerMinute`) vale per indirizzo
-  IPv4 e per prefisso `/64` IPv6. Un token valido passa sempre, anche da un IP bloccato.
+  IPv4 e per prefisso `/64` IPv6. Un token valido passa sempre, anche da un IP bloccato
+  (il link di un gruppo creato da meno di un secondo può ricevere un `429`: basta riprovare).
 
 ### Log
 
 Una riga JSON compatta per evento su stdout (formato Serilog "rendered compact"), con `@tr`
 (TraceId) e `@sp` (SpanId) in ogni riga della richiesta. Un evento per richiesta HTTP con metodo,
 rotta, stato, durata e membro (`X-PandaCount-Member`; `MemberVerified` se la richiesta aveva la chiave di un
-nome protetto). `/healthz` non viene registrato. Token, header `Authorization`, chiavi dei nomi protetti
+nome protetto). `/healthz` e le richieste rifiutate oltre i limiti (`429`) non vengono registrati: per i limiti c'è un
+avviso al minuto per IP. Token, header `Authorization`, chiavi dei nomi protetti
 (header `X-PandaCount-Member-Key` e `X-PandaCount-New-Member-Key`) e corpi delle richieste non finiscono mai
 nei log; un percorso del tipo
 `/g/<token>` (anche `//g/...`, `/g%2F...`) viene scritto come `/g/***` in ogni proprietà, compreso
@@ -469,6 +471,28 @@ sulla lettura di `ef_migrations` (che ancora non esiste) viene scartato: non è 
 - Immagine `ghcr.io/mcauzzi/pandacount` (tag `latest` e SHA da `main`, versione dai tag `v*`).
 - Porta 8080, utente non root (UID 1654), base `aspnet` chiseled: niente shell, quindi niente
   healthcheck con `curl` dentro il container; usare `GET /healthz` dall'esterno.
+- All'avvio aspetta il database fino a un minuto (utile quando app e Postgres ripartono insieme), poi esce con un
+  errore. Con Docker Compose conviene `restart: unless-stopped` su entrambi i servizi: ripartono dopo un riavvio del
+  server o se il database torna più tardi. Una password sbagliata o un altro errore di configurazione fermano subito l'avvio.
+- Le risposte sono compresse (Brotli o gzip) dall'app: non serve farlo nel proxy.
+- **Prima di aggiornare** fai un dump del database: le migrazioni partono da sole all'avvio della versione nuova, e per
+  tornare alla vecchia serve il dump. Per esempio:
+
+  ```bash
+  docker compose exec -T db pg_dump -U pandacount -d pandacount -Fc > pandacount-$(date +%F).dump
+  docker compose pull app && docker compose up -d app
+  ```
+
+  Per tornare indietro (si perde quello che è stato scritto dopo il dump):
+
+  ```bash
+  docker compose stop app
+  docker compose exec -T db dropdb -U pandacount --force pandacount
+  docker compose exec -T db createdb -U pandacount pandacount
+  docker compose exec -T db pg_restore -U pandacount -d pandacount < pandacount-2026-12-21.dump
+  # poi rimetti in compose.yml il tag di prima e riavvia: docker compose up -d app
+  ```
+
 - Funziona con root filesystem in sola lettura e `cap_drop: ALL`. Non scrive su disco; un `tmpfs`
   su `/tmp` è comunque consigliato come rete di sicurezza.
 
@@ -576,7 +600,10 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 - Tutto o niente: se una riga è sbagliata (quote ≠ totale, data non valida, tipo sconosciuto...)
   non si importa nulla e la risposta (`422`) elenca le righe da correggere.
 - Si può rilanciare: i movimenti identici già presenti vengono contati come duplicati e saltati.
-- I membri mancanti vengono creati per nome. Emoji e caratteri non ASCII restano come sono.
+- I nomi del file si abbinano ai membri senza badare alle maiuscole. Se un membro è stato **rinominato** dopo un primo
+  import, il nome vecchio nel file va ancora a lui (lo dice lo storico, solo se il caso non è ambiguo: un solo membro
+  ha avuto quel nome e il file non usa anche quello attuale); l'anteprima elenca questi abbinamenti
+  (`matchedMembers`). Gli altri nomi diventano membri nuovi. Emoji e caratteri non ASCII restano come sono.
 - **Non committare i file esportati da Tricount**: contengono dati personali (il `.gitignore`
   esclude `tricount*.json` e `*_expenses.json`).
 
@@ -622,8 +649,12 @@ compresi (anche gli IBAN): va custodito come un dump del database e non va commi
 - Tutto o niente, in una sola transazione. Il file viene controllato campo per campo con le stesse regole
   dell'API (testi, importi, somma delle quote, valuta estera, riferimenti tra membri, movimenti e storico): con un
   solo errore non si ripristina nulla e la risposta (`400`) elenca i problemi.
-- Limiti: file di 25 MB al massimo, 5.000 membri, 100.000 movimenti, 500.000 eventi dello storico. Un gruppo più
-  grande di così si salva e si ripristina con gli strumenti di Postgres (`pg_dump`).
+- Limiti: file di 100 MB al massimo, 5.000 membri, 100.000 movimenti, 500.000 eventi dello storico. Un gruppo più
+  grande di così non si può scaricare da qui (`409`, invece di un file che poi non si ripristina): si salva e si
+  ripristina con gli strumenti di Postgres (`pg_dump`). Per un'idea: 10.000 movimenti importati con 8 membri
+  occupano circa 32 MB, il doppio se l'import è stato annullato.
+- Il file passa tutto dalla memoria: ripristinare quello dell'esempio (66 MB) è riuscito con l'heap di .NET limitato a
+  640 MB e non a 576. Se il contenitore ha un limite di memoria, lascia almeno 1 GB prima di un ripristino grande.
 - Un backup scritto con una versione del formato diversa (`formatVersion`) viene rifiutato con un messaggio chiaro.
 
 Il backup di un gruppo non sostituisce il backup del database (`pg_dump`): serve a spostare un gruppo su un'altra

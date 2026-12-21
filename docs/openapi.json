@@ -3918,7 +3918,7 @@
           "Amministrazione"
         ],
         "summary": "Scarica il backup completo di un gruppo: membri, movimenti (anche eliminati), storico e hash delle chiavi dei nomi protetti.",
-        "description": "Il file non contiene il token del gruppo né il suo hash, e nemmeno le chiavi dei link personali. Contiene però tutti i dati del gruppo: va custodito come il database.",
+        "description": "Il file non contiene il token del gruppo né il suo hash, e nemmeno le chiavi dei link personali. Contiene però tutti i dati del gruppo: va custodito come il database. 409 con code backup_too_large se il file supererebbe i limiti del ripristino (100 MB, 100.000 movimenti, 500.000 eventi): in quel caso serve pg_dump.",
         "operationId": "AdminBackupGroup",
         "parameters": [
           {
@@ -3972,6 +3972,16 @@
               }
             }
           },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Service Unavailable",
             "content": {
@@ -3996,7 +4006,7 @@
           "Amministrazione"
         ],
         "summary": "Ripristina un backup come gruppo NUOVO, con un link nuovo (il token in chiaro compare solo in questa risposta).",
-        "description": "Corpo: il file di backup come application/json, oppure multipart/form-data con un solo file nel campo 'file' (massimo 25 MB). Mantiene gli id del backup se nell'istanza non esistono già; se il gruppo esiste risponde 409 (code backup_group_exists; backup_ids_in_use se esistono già membri, movimenti o chiavi). Con newIds=true rigenera tutti gli id, rimappando i riferimenti e lo storico: in quel caso le chiavi dei nomi protetti si scartano. Tutto o niente: con un solo errore non si ripristina nulla (400 con l'elenco).",
+        "description": "Corpo: il file di backup come application/json, oppure multipart/form-data con un solo file nel campo 'file' (massimo 100 MB). Mantiene gli id del backup se nell'istanza non esistono già; se il gruppo esiste risponde 409 (code backup_group_exists; backup_ids_in_use se esistono già membri, movimenti o chiavi). Con newIds=true rigenera tutti gli id, rimappando i riferimenti e lo storico: in quel caso le chiavi dei nomi protetti si scartano. Tutto o niente: con un solo errore non si ripristina nulla (400 con l'elenco).",
         "operationId": "AdminRestoreGroup",
         "parameters": [
           {
@@ -5549,6 +5559,30 @@
           }
         }
       },
+      "ImportMatchedMemberDto": {
+        "required": [
+          "fileName",
+          "memberId",
+          "memberName",
+          "renamed"
+        ],
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string"
+          },
+          "memberId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "memberName": {
+            "type": "string"
+          },
+          "renamed": {
+            "type": "boolean"
+          }
+        }
+      },
       "ImportResultDto": {
         "required": [
           "dryRun",
@@ -5595,6 +5629,15 @@
           "skippedDeleted": {
             "type": "integer",
             "format": "int32"
+          },
+          "matchedMembers": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ImportMatchedMemberDto"
+            }
           }
         }
       },

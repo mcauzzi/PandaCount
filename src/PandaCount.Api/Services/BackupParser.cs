@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using PandaCount.Api.Infrastructure;
 using PandaCount.Shared;
@@ -9,6 +8,7 @@ namespace PandaCount.Api.Services;
 
 internal sealed record ParsedKey(Guid Id, Guid MemberId, byte[] Hash, string? Label, DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt);
 
+/// <summary>Evento validato. Gli snapshot restano in UTF-8: sono quasi tutto il file, e come stringhe occuperebbero il doppio.</summary>
 internal sealed record ParsedEvent(
     long Id,
     DateTimeOffset CreatedAt,
@@ -18,8 +18,8 @@ internal sealed record ParsedEvent(
     AuditAction Action,
     AuditEntityType EntityType,
     string? EntityId,
-    string? Before,
-    string? After,
+    byte[]? Before,
+    byte[]? After,
     long? RevertsEventId,
     Guid? BatchId);
 
@@ -117,6 +117,7 @@ internal sealed class BackupParser(Func<Guid, Guid> mapId, bool remapSnapshots)
     {
         var result = new List<BackupMemberDto>(array.GetArrayLength());
         var ids = new HashSet<Guid>();
+        // Qui «Anna» e «anna» sono diversi, come nell'indice unico: il backup di un gruppo che li ha entrambi si ripristina.
         var names = new HashSet<string>(StringComparer.Ordinal);
         var index = 0;
         foreach (var el in array.EnumerateArray())
@@ -126,7 +127,8 @@ internal sealed class BackupParser(Func<Guid, Guid> mapId, bool remapSnapshots)
             if (!IsObject(el, path, what)) continue;
             var before = _errorCount;
             var id = Id(el, "id", path, what);
-            var name = Text(el, "name", path, what, MemberService.MaxNameLength, required: true);
+            var name = Text(el, "name", path, what, MemberService.MaxNameLength, required: true) is { } text ? MemberNames.Normalize(text) : null;
+            if (name?.Length > MemberService.MaxNameLength) Fail(path, $"{what}: «name» supera i {MemberService.MaxNameLength} caratteri.");
             var createdAt = Time(el, "createdAt", path, what, required: true);
             var archivedAt = Time(el, "archivedAt", path, what, required: false);
             var payment = Payment(el, path, what);
@@ -420,7 +422,7 @@ internal sealed class BackupParser(Func<Guid, Guid> mapId, bool remapSnapshots)
     /// arriva solo JSON che Postgres accetta (niente NUL, niente surrogati spezzati, numeri decimali normali);
     /// con id nuovi, gli id al suo interno vengono rimappati.
     /// </summary>
-    private string? Snapshot(JsonElement ev, string name, string path, string what)
+    private byte[]? Snapshot(JsonElement ev, string name, string path, string what)
     {
         if (!Present(ev, name, out var el)) return null;
         if (el.ValueKind != JsonValueKind.Object)
@@ -433,7 +435,7 @@ internal sealed class BackupParser(Func<Guid, Guid> mapId, bool remapSnapshots)
             var buffer = new ArrayBufferWriter<byte>();
             using (var writer = new Utf8JsonWriter(buffer))
                 WriteSnapshot(writer, el, null);
-            return Encoding.UTF8.GetString(buffer.WrittenSpan);
+            return buffer.WrittenSpan.ToArray();
         }
         catch (Exception ex) when (ex is FormatException or InvalidOperationException)
         {

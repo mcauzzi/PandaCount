@@ -34,7 +34,7 @@ public sealed class EntryFilter
 
 public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, GroupContext group, TimeProvider time)
 {
-    public IQueryable<Entry> Query(EntryFilter f) =>
+    private IQueryable<Entry> Query(EntryFilter f) =>
         Filtered(f)
             .Include(e => e.PaidBy)
             .Include(e => e.Shares).ThenInclude(s => s.Member)
@@ -86,9 +86,17 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
     {
         (page, pageSize) = Paging.Clamp(page, pageSize, Paging.MaxPageSize);
         var q = Query(f);
-        var total = await q.CountAsync(ct);
-        var items = await q.Skip((page - 1) * pageSize).Take(pageSize).AsSplitQuery().ToListAsync(ct);
+        // Conteggio, movimenti e quote (AsSplitQuery) sono query separate.
+        var (total, items) = await db.ReadConsistentAsync(async () =>
+            (await q.CountAsync(ct), await q.Skip((page - 1) * pageSize).Take(pageSize).AsSplitQuery().ToListAsync(ct)), ct);
         return new PagedResult<EntryDto>(items.Select(e => Mapping.ToDto(e)).ToList(), page, pageSize, total);
+    }
+
+    /// <summary>Tutti i movimenti che passano i filtri, nell'ordine dell'elenco (export).</summary>
+    public Task<List<Entry>> ListAllAsync(EntryFilter f, CancellationToken ct)
+    {
+        var q = Query(f).AsSplitQuery();
+        return db.ReadConsistentAsync(() => q.ToListAsync(ct), ct);
     }
 
     public async Task<EntryDto> GetAsync(Guid id, CancellationToken ct) =>
@@ -407,6 +415,10 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
             errors.Add(nameof(req.Shares), "Lo stesso membro compare più volte nelle quote.");
         foreach (var s in shares.Where(s => !members.ContainsKey(s.MemberId)))
             errors.Add(nameof(req.Shares), $"Il membro {s.MemberId} non fa parte del gruppo.");
+        // Solo qui, nelle richieste: import, ripristino e annullamenti accettano i movimenti così che esistono già.
+        var recipients = shares.Where(s => req.SplitMode != SplitMode.Exact || s.AmountCents != 0).ToList();
+        if (req.Type == EntryType.Transfer && recipients.Count > 0 && recipients.All(s => s.MemberId == req.PaidById))
+            errors.Add(nameof(req.Shares), "In un trasferimento chi dà i soldi non può essere l'unico a riceverli: indica un altro membro.");
         errors.ThrowIfAny();
 
         // Ordine deterministico per distribuire i centesimi di resto: nome (ordinale), poi id.

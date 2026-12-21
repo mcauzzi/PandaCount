@@ -51,8 +51,12 @@ public static class RateLimits
                     http.Response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
                 else
                     http.Response.Headers.RetryAfter = "60";
-                http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("PandaCount.RateLimit")
-                    .LogWarning("Limite di richieste superato da {RemoteIp} su {RequestPath}.", http.Connection.RemoteIpAddress, http.Request.Path.Value);
+                Logging.SuppressRequestLog(http);
+                if (http.RequestServices.GetRequiredService<FailedAccessLimiter>()
+                    .ShouldReport("richieste " + FailedAccessLimiter.PartitionKey(http.Connection.RemoteIpAddress)))
+                    http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("PandaCount.RateLimit").LogWarning(
+                        "Limite di richieste superato da {RemoteIp} su {RequestPath}: per un minuto i suoi altri rifiuti non si registrano.",
+                        http.Connection.RemoteIpAddress, http.Request.Path.Value);
                 var problems = http.RequestServices.GetRequiredService<IProblemDetailsService>();
                 await problems.WriteAsync(new ProblemDetailsContext
                 {

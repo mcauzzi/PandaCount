@@ -39,7 +39,8 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
   richieste per token, o troppi import/export): rispettare `Retry-After`. Il limite sui tentativi
   sbagliati non blocca mai un token valido.
 - Un gruppo archiviato è in sola lettura: tutte le richieste di modifica (POST/PUT/DELETE) rispondono `409`.
-- `409` anche per una modifica concorrente che viola un vincolo (es. due "Aggiungi membro" con lo stesso nome).
+- `409` anche per una modifica concorrente che viola un vincolo (es. due "Aggiungi membro" con lo stesso nome, o un
+  movimento nuovo per un membro eliminato in quell'istante).
 - `409` con `code` `entry_conflict` quando un movimento è cambiato rispetto alla versione letta dal
   client: vedi [Concorrenza sui movimenti](#concorrenza-sui-movimenti).
 - Un id che appartiene a un altro gruppo risponde sempre `404`.
@@ -67,9 +68,12 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
 |---|---|---|---|
 | GET | `/api/members?includeArchived=true` | | `MemberDto[]` ordinati per nome |
 | GET | `/api/members/{id}` | | `MemberDto` |
-| POST | `/api/members` | `CreateMemberRequest` | `201 MemberDto` (409 se il nome esiste già) |
-| PUT | `/api/members/{id}` | `UpdateMemberRequest` | `MemberDto` (rinomina/archivia/dati di pagamento); `403` `member_protected` se il membro è protetto e la richiesta non ha la sua chiave |
+| POST | `/api/members` | `CreateMemberRequest` | `201 MemberDto` (409 se il nome esiste già: maiuscole e minuscole non contano) |
+| PUT | `/api/members/{id}` | `UpdateMemberRequest` | `MemberDto` (rinomina/archivia/dati di pagamento); `409` se il nome nuovo è di un altro membro; `403` `member_protected` se il membro è protetto e la richiesta non ha la sua chiave |
 | DELETE | `/api/members/{id}` | | `204`; `409` se ha movimenti (va archiviato); `403` `member_protected` come sopra |
+
+I nomi si salvano senza spazi esterni e in forma Unicode NFC (anche da import e ripristino); quello nella risposta può
+quindi essere diverso, byte per byte, da quello inviato.
 
 #### Dati di pagamento
 
@@ -375,7 +379,7 @@ Senza `Admin__Token` configurato (solo in sviluppo) `/api/admin/*` risponde `503
 ### Backup e ripristino (amministrazione, `Admin__Token`)
 | Metodo | Percorso | Corpo | Risposta |
 |---|---|---|---|
-| GET | `/api/admin/groups/{id}/backup` | | `GroupBackupDto` come file JSON (`Content-Disposition: attachment`, nome `pandacount-backup-<8 cifre dell'id>-<data>.json`). `404` se il gruppo non esiste. |
+| GET | `/api/admin/groups/{id}/backup` | | `GroupBackupDto` come file JSON (`Content-Disposition: attachment`, nome `pandacount-backup-<8 cifre dell'id>-<data>.json`). `404` se il gruppo non esiste; `409` con `code` `backup_too_large` se il file supererebbe i limiti del ripristino (più sotto): serve `pg_dump`. |
 | POST | `/api/admin/groups/restore?newIds=false` | il file di backup come `application/json`, oppure `multipart/form-data` con **un solo** file nel campo `file` | `201 RestoreGroupResultDto` (con `Location`) — **il link nuovo si vede solo qui** |
 
 Il backup contiene il gruppo, i membri (con i dati di pagamento), i movimenti (anche eliminati), tutto lo storico e
@@ -402,7 +406,7 @@ Errori: `400` (ValidationProblem: in `errors` un elenco per percorso, es. `entri
 «Movimento 4: la somma delle quote…»; al massimo 30 errori, poi la validazione si ferma) per JSON non valido,
 file che non è un backup, `formatVersion` diversa da 1, campi mancanti o fuori dalle regole dell'API, riferimenti
 a membri che non sono nel file, somma delle quote diversa dal totale, valuta estera incoerente, `revertsEventId`
-che non indica un evento precedente del file; `413` oltre i 25 MB; `415` per altri tipi di contenuto. Limiti di
+che non indica un evento precedente del file; `413` oltre i 100 MB; `415` per altri tipi di contenuto. Limiti di
 conteggio (`400`): 5.000 membri, 20.000 chiavi, 100.000 movimenti, 500.000 eventi, 200 quote per movimento.
 I testi vengono normalizzati come nell'API (spazi esterni tolti; IBAN e PayPal.me come in
 [Dati di pagamento](#dati-di-pagamento), con le stesse regole); i campi sconosciuti vengono ignorati. I backup fatti
@@ -453,6 +457,7 @@ EntryRequest     { date, type, description, paidById, totalCents, splitMode, sha
                    // sono nella valuta originale
 ShareInput       { memberId, amountCents?, weight? }
                    splitMode = exact   → amountCents per ogni quota, somma = totalCents
+                   type = transfer     → tra chi riceve deve esserci almeno un membro diverso da paidById (400)
                              = equal   → solo memberId; resto in centesimi, uno a testa, ai primi
                                          nell'ordine dei partecipanti
                              = weights → weight intero > 0; resti più grandi (a parità, il primo)
@@ -479,9 +484,13 @@ AuditEventDto    { id, createdAt, actor, actorMemberId|null, action, entityType,
    entityType = entry | member | import | group
 
 ImportResultDto  { dryRun, imported, totalRows, entriesToImport, duplicates, newMembers: string[],
-                   errors: { row, message, file|null }[], skippedDeleted }
+                   errors: { row, message, file|null }[], skippedDeleted,
+                   matchedMembers?: { fileName, memberId, memberName, renamed }[]|null }
                    // row parte da 1 in ogni file; 0 = errore sul file intero; file = nome nel multipart
                    // totalRows = entriesToImport + duplicates + skippedDeleted
+                   // matchedMembers: nomi del file che vanno a un membro che oggi si chiama in un altro modo;
+                   // renamed = si chiamava così prima di essere rinominato, altrimenti cambiano solo le maiuscole.
+                   // Null se ci sono errori
 
 PagedResult<T>   { items: T[], page, pageSize, totalCount }
 

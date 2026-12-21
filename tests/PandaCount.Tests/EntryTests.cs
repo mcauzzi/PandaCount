@@ -177,6 +177,40 @@ public class EntryTests
     }
 
     [Fact]
+    public async Task A_transfer_only_to_the_payer_is_rejected_in_requests_but_existing_ones_still_work()
+    {
+        await using var app = new TestApp();
+        var g = await app.CreateGroupAsync();
+        var c = g.Client();
+        // Un file può contenerne uno: l'import lo accetta com'è.
+        (await c.PostAsync("/api/import/tricount", Http.Json("""
+            [{ "date": "2026-12-05", "type": "reimbursement", "description": "A sé stessa", "paid_by": "Anna", "total": 5, "shares": { "Anna": 5, "Bruno": 0 } }]
+            """))).EnsureSuccessStatusCode();
+        var members = (await Http.MembersAsync(g)).ToDictionary(m => m.Name, m => m.Id);
+        var (anna, bruno) = (members["Anna"], members["Bruno"]);
+        var imported = (await c.GetFromJsonAsync<PagedResult<EntryDto>>("/api/entries"))!.Items.Single();
+
+        var toSelf = Requests.Exact(EntryType.Transfer, anna, 500, (anna, 500), (bruno, 0));
+        foreach (var res in new[]
+                 {
+                     await c.PostAsJsonAsync("/api/entries", toSelf),
+                     await c.PostAsJsonAsync("/api/entries", Requests.Expense(anna, 500, anna) with { Type = EntryType.Transfer }),
+                     await c.PutAsJsonAsync($"/api/entries/{imported.Id}", toSelf),
+                 })
+            Assert.Contains("trasferimento", (await Http.ValidationErrorsAsync(res))["shares"].Single());
+        // Chi paga può essere tra i destinatari, se non è l'unico; e una spesa solo per sé va bene.
+        await g.AddEntryAsync(Requests.Exact(EntryType.Transfer, anna, 500, (anna, 200), (bruno, 300)));
+        await g.AddEntryAsync(Requests.Expense(anna, 500, anna));
+
+        // Quello importato si elimina, si riporta a prima e passa dal backup.
+        (await c.DeleteAsync($"/api/entries/{imported.Id}")).EnsureSuccessStatusCode();
+        var deletion = (await Http.AuditAsync(g))[0];
+        (await c.PostAsync($"/api/audit/{deletion.Id}/revert", null)).EnsureSuccessStatusCode();
+        var backup = await app.Admin().GetStringAsync($"/api/admin/groups/{g.Id}/backup");
+        Assert.Equal(HttpStatusCode.Created, (await app.Admin().PostAsync("/api/admin/groups/restore?newIds=true", Http.Json(backup))).StatusCode);
+    }
+
+    [Fact]
     public async Task List_filters_and_paginates()
     {
         await using var app = new TestApp();

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using PandaCount.Api.Infrastructure;
 using PandaCount.Api.Services;
 using PandaCount.Shared;
 
@@ -22,6 +23,7 @@ public static class AdminEndpoints
             })
             .WithName("AdminCreateGroup")
             .WithSummary("Crea un gruppo e restituisce il suo link. Il token in chiaro compare solo in questa risposta.")
+            .CarriesSecret()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
@@ -36,6 +38,7 @@ public static class AdminEndpoints
         g.MapPost("/{id:guid}/rotate-token", (Guid id, AdminService s, CancellationToken ct) => s.RotateTokenAsync(id, ct))
             .WithName("AdminRotateGroupToken")
             .WithSummary("Genera un nuovo link; quello vecchio smette subito di funzionare. Le chiavi dei dispositivi restano, i link personali non usati decadono.")
+            .CarriesSecret()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 

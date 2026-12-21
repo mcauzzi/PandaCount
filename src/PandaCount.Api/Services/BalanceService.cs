@@ -20,7 +20,10 @@ namespace PandaCount.Api.Services;
 /// </summary>
 public sealed class BalanceService(PandaCountDbContext db, GroupContext group)
 {
-    public async Task<BalancesResponse> GetBalancesAsync(CancellationToken ct)
+    public Task<BalancesResponse> GetBalancesAsync(CancellationToken ct) =>
+        db.ReadConsistentAsync(() => ReadBalancesAsync(ct), ct);
+
+    private async Task<BalancesResponse> ReadBalancesAsync(CancellationToken ct)
     {
         var currency = await db.Groups.Where(g => g.Id == group.GroupId).Select(g => g.Currency).FirstAsync(ct);
         var members = await db.Members.AsNoTracking().Where(m => m.GroupId == group.GroupId).ToListAsync(ct);
