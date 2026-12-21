@@ -4,9 +4,35 @@ app-admin-backup {
   margin-block-start: var(--space-4);
 }
 
-.admin-backup__file {
-  padding-block: var(--space-2);
+.file-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+}
+
+.file-input:focus-within {
+  outline: var(--focus-width) solid var(--color-focus);
+}
+
+.file-input__native {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  opacity: 0;
   cursor: pointer;
+}
+
+.file-input__name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-muted);
 }
 
 .admin-backup__error {
