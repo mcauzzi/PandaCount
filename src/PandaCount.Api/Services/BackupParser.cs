@@ -274,7 +274,9 @@ internal sealed class BackupParser(Func<Guid, Guid> mapId, bool remapSnapshots)
                     rate = Money.NormalizeRate(r);
             }
 
-            var shares = ParseShares(el, path, what, memberIds, foreign);
+            // Manca (o è null) nei movimenti di cui non si conosce la modalità di divisione.
+            var splitMode = Present(el, "splitMode", out _) ? Enum<SplitMode>(el, "splitMode", path, what, "equal, weights, exact") : null;
+            var shares = ParseShares(el, path, what, memberIds, foreign, splitMode);
 
             if (_errorCount == before)
             {
@@ -295,12 +297,12 @@ internal sealed class BackupParser(Func<Guid, Guid> mapId, bool remapSnapshots)
 
             if (_errorCount == before)
                 result.Add(new BackupEntryDto(id!.Value, date, type!.Value, description!, category, paidById!.Value, total!.Value,
-                    currency, originalTotal, rate, (int)version!.Value, createdAt!.Value, updatedAt!.Value, deletedAt, shares));
+                    currency, originalTotal, rate, (int)version!.Value, createdAt!.Value, updatedAt!.Value, deletedAt, shares, splitMode));
         }
         return result;
     }
 
-    private List<BackupShareDto> ParseShares(JsonElement entry, string path, string what, HashSet<Guid> memberIds, bool foreign)
+    private List<BackupShareDto> ParseShares(JsonElement entry, string path, string what, HashSet<Guid> memberIds, bool foreign, SplitMode? splitMode)
     {
         var result = new List<BackupShareDto>();
         if (!entry.TryGetProperty("shares", out var array) || array.ValueKind != JsonValueKind.Array)
@@ -329,7 +331,12 @@ internal sealed class BackupParser(Func<Guid, Guid> mapId, bool remapSnapshots)
                 original = Integer(el, "originalAmountCents", path, what + ", quota", 0, Limits.MaxAmountCents, required: true);
             else if (Present(el, "originalAmountCents", out _))
                 Fail(path, $"{what}: una quota ha un importo originale ma il movimento non è in valuta estera.");
-            if (amount is { } a) result.Add(new BackupShareDto(m, a, original));
+            long? weight = null;
+            if (splitMode == SplitMode.Weights)
+                weight = Integer(el, "weight", path, what + ", quota", 1, Limits.MaxWeight, required: true);
+            else if (Present(el, "weight", out _))
+                Fail(path, $"{what}: una quota ha un peso ma la divisione non è per quote (weights).");
+            if (amount is { } a) result.Add(new BackupShareDto(m, a, original, (int?)weight));
         }
         return result;
     }

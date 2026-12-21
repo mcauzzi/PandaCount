@@ -4864,6 +4864,16 @@
             "items": {
               "$ref": "#/components/schemas/BackupShareDto"
             }
+          },
+          "splitMode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SplitMode"
+              }
+            ]
           }
         }
       },
@@ -5002,6 +5012,13 @@
               "integer"
             ],
             "format": "int64"
+          },
+          "weight": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -5271,6 +5288,16 @@
               "number"
             ],
             "format": "double"
+          },
+          "splitMode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SplitMode"
+              }
+            ]
           }
         }
       },
@@ -5368,6 +5395,13 @@
               "integer"
             ],
             "format": "int64"
+          },
+          "weight": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },

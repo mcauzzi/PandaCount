@@ -17,7 +17,7 @@ namespace PandaCount.Api.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -167,6 +167,11 @@ namespace PandaCount.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("paid_by_id");
 
+                    b.Property<string>("SplitMode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("split_mode");
+
                     b.Property<long>("TotalCents")
                         .HasColumnType("bigint")
                         .HasColumnName("total_cents");
@@ -208,6 +213,8 @@ namespace PandaCount.Api.Data.Migrations
 
                             t.HasCheckConstraint("ck_entries_original_currency", "(original_currency IS NULL AND original_total_cents IS NULL AND exchange_rate IS NULL) OR (original_currency IS NOT NULL AND original_total_cents IS NOT NULL AND exchange_rate IS NOT NULL AND original_currency COLLATE \"C\" ~ '^[A-Z]{3}$' AND original_total_cents >= 0 AND exchange_rate > 0)");
 
+                            t.HasCheckConstraint("ck_entries_split_mode", "split_mode IN ('equal', 'weights', 'exact')");
+
                             t.HasCheckConstraint("ck_entries_total_cents", "total_cents >= 0");
 
                             t.HasCheckConstraint("ck_entries_type", "type IN ('expense', 'transfer', 'income')");
@@ -234,6 +241,10 @@ namespace PandaCount.Api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("original_amount_cents");
 
+                    b.Property<int?>("Weight")
+                        .HasColumnType("integer")
+                        .HasColumnName("weight");
+
                     b.HasKey("EntryId", "MemberId")
                         .HasName("pk_entry_shares");
 
@@ -245,6 +256,8 @@ namespace PandaCount.Api.Data.Migrations
                             t.HasCheckConstraint("ck_entry_shares_amount_cents", "amount_cents >= 0");
 
                             t.HasCheckConstraint("ck_entry_shares_original_amount_cents", "original_amount_cents IS NULL OR original_amount_cents >= 0");
+
+                            t.HasCheckConstraint("ck_entry_shares_weight", "weight >= 1");
                         });
                 });
 

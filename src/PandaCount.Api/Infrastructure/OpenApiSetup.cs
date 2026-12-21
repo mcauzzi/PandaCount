@@ -17,6 +17,18 @@ public static class OpenApiSetup
     public static IServiceCollection AddPandaCountOpenApi(this IServiceCollection services) =>
         services.AddOpenApi(o =>
         {
+            // Lo schema condiviso di un enum usato anche come nullable (SplitMode) prenderebbe null tra i suoi valori, e
+            // così lo accetterebbero anche i campi obbligatori. Il null sta già nel oneOf dei campi nullable.
+            o.AddDocumentTransformer((doc, _, _) =>
+            {
+                foreach (var schema in doc.Components?.Schemas?.Values.OfType<OpenApiSchema>() ?? [])
+                    if (schema.Enum is { } values && values.Any(IsNull))
+                        schema.Enum = values.Where(v => !IsNull(v)).ToList();
+                return Task.CompletedTask;
+
+                static bool IsNull(JsonNode? value) => value is null || value.GetValueKind() == System.Text.Json.JsonValueKind.Null || JsonNullSentinel.IsJsonNullSentinel(value);
+            });
+
             o.AddDocumentTransformer((doc, _, _) =>
             {
                 doc.Info = new OpenApiInfo

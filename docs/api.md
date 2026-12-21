@@ -151,6 +151,19 @@ Regole di `POST /api/members/{id}/keys`:
   rilegge il movimento.
 - Per sovrascrivere comunque: ripetere la richiesta senza `expectedVersion`, o con `currentVersion`.
 
+#### Modalità di divisione
+
+Fanno fede sempre gli importi delle quote. Accanto si salva com'è stato diviso il movimento, per poterlo riaprire
+com'era: `EntryDto.splitMode` (`equal`, `weights`, `exact`) e, solo con `weights`, `shares[].weight`.
+
+- `splitMode` è **null se non si conosce**: movimenti importati (il file di Tricount ha solo gli importi) o salvati
+  prima che la modalità venisse registrata. Un movimento modificato prende la modalità della richiesta.
+- Con `equal` e `weights` le quote elencano **tutti i partecipanti**, anche quelli a cui toccano 0 centesimi (es. 0,01 €
+  in due): così, cambiando il totale, partecipano ancora. Con `exact` le quote a zero non si salvano.
+- Modalità e pesi sono nello storico (gli annullamenti li ripristinano) e nel backup (`entries[].splitMode`,
+  `entries[].shares[].weight`: facoltativi, un backup che non li ha si ripristina con `splitMode` null). Non sono negli
+  export dei movimenti.
+
 #### Creazione idempotente
 
 Un movimento inserito senza rete parte quando la rete torna, e la risposta si può perdere (rete che cade a metà,
@@ -404,7 +417,8 @@ GroupBackupDto   { format: "pandacount-backup", formatVersion: 1, exportedAt,
                    entries:    { id, date, type, description, category|null, paidById, totalCents,
                                  originalCurrency|null, originalTotalCents|null, exchangeRate|null,
                                  version, createdAt, updatedAt, deletedAt|null,
-                                 shares: { memberId, amountCents, originalAmountCents|null }[] }[],
+                                 shares: { memberId, amountCents, originalAmountCents|null, weight?: number|null }[],
+                                 splitMode?: "equal"|"weights"|"exact"|null }[],
                    auditEvents: { id, createdAt, actor, actorMemberId|null, actorVerified, action, entityType,
                                   entityId|null, before|null, after|null, revertsEventId|null, batchId|null }[] }
                                   // id vale solo dentro il file (per revertsEventId)
@@ -427,10 +441,11 @@ UpdateMemberRequest { name?, isArchived?, payment? }   // payment sostituisce tu
 
 EntryDto         { id, date, type, description, category|null, paidById, paidByName,
                    totalCents, shares: EntryShareDto[], createdAt, updatedAt, deletedAt|null,
-                   version, originalCurrency|null, originalTotalCents|null, exchangeRate|null }
+                   version, originalCurrency|null, originalTotalCents|null, exchangeRate|null, splitMode|null }
                    // totalCents e quote sempre nella valuta del gruppo; i tre campi "original*"/exchangeRate
-                   // sono tutti null o tutti valorizzati (vedi Valuta estera); version: vedi Concorrenza
-EntryShareDto    { memberId, memberName, amountCents, originalAmountCents|null }
+                   // sono tutti null o tutti valorizzati (vedi Valuta estera); version: vedi Concorrenza;
+                   // splitMode: vedi Modalità di divisione
+EntryShareDto    { memberId, memberName, amountCents, originalAmountCents|null, weight|null }
 EntryCurrencyDto { currency, exchangeRate }
 EntryRequest     { date, type, description, paidById, totalCents, splitMode, shares: ShareInput[], category?,
                    originalCurrency?, exchangeRate?, expectedVersion? }

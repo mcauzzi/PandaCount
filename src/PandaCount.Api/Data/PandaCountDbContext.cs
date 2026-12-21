@@ -71,6 +71,7 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options, 
                 t.HasCheckConstraint("ck_entries_type", "type IN ('expense', 'transfer', 'income')");
                 t.HasCheckConstraint("ck_entries_total_cents", "total_cents >= 0");
                 t.HasCheckConstraint("ck_entries_version", "version >= 1");
+                t.HasCheckConstraint("ck_entries_split_mode", "split_mode IN ('equal', 'weights', 'exact')"); // null ammesso
                 // Valuta originale, totale originale e cambio: tutti null o tutti valorizzati (e sensati).
                 // IS NOT NULL espliciti: un confronto con NULL dà NULL, che per un check non è una violazione.
                 // COLLATE "C": senza, in alcune localizzazioni [A-Z] comprende anche le minuscole.
@@ -86,6 +87,7 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options, 
             e.Property(x => x.ExchangeRate).HasPrecision(18, 8);
             e.Property(x => x.Version).HasDefaultValue(1).IsConcurrencyToken();
             e.Property(x => x.Type).HasMaxLength(20).IsRequired().HasConversion(WireConverter<EntryType>());
+            e.Property(x => x.SplitMode).HasMaxLength(10).HasConversion(WireConverter<SplitMode>());
             e.Property(x => x.Description).HasMaxLength(500).IsRequired();
             e.Property(x => x.Category).HasMaxLength(100);
             e.HasIndex(x => new { x.GroupId, x.Date });
@@ -104,6 +106,7 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options, 
             {
                 t.HasCheckConstraint("ck_entry_shares_amount_cents", "amount_cents >= 0");
                 t.HasCheckConstraint("ck_entry_shares_original_amount_cents", "original_amount_cents IS NULL OR original_amount_cents >= 0");
+                t.HasCheckConstraint("ck_entry_shares_weight", "weight >= 1"); // null ammesso
             });
             e.HasKey(x => new { x.EntryId, x.MemberId });
             e.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);

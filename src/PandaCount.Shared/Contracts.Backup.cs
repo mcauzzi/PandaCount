@@ -50,10 +50,16 @@ public sealed record BackupMemberDto(Guid Id, string Name, DateTimeOffset Create
 /// </summary>
 public sealed record BackupMemberKeyDto(Guid Id, Guid MemberId, string KeyHash, string? Label, DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt);
 
-/// <summary>Quota di un movimento; <c>OriginalAmountCents</c> solo per i movimenti in valuta estera.</summary>
-public sealed record BackupShareDto(Guid MemberId, long AmountCents, long? OriginalAmountCents);
+/// <summary>
+/// Quota di un movimento; <c>OriginalAmountCents</c> solo per i movimenti in valuta estera, <c>Weight</c> solo con la
+/// divisione <c>weights</c>.
+/// </summary>
+public sealed record BackupShareDto(Guid MemberId, long AmountCents, long? OriginalAmountCents, int? Weight = null);
 
-/// <summary>Movimento, anche eliminato (<c>DeletedAt</c>), con versione e campi della valuta originale.</summary>
+/// <summary>
+/// Movimento, anche eliminato (<c>DeletedAt</c>), con versione e campi della valuta originale. <c>SplitMode</c> è null
+/// (o manca) se la modalità di divisione non si conosce.
+/// </summary>
 public sealed record BackupEntryDto(
     Guid Id,
     DateOnly Date,
@@ -69,7 +75,8 @@ public sealed record BackupEntryDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     DateTimeOffset? DeletedAt,
-    IReadOnlyList<BackupShareDto> Shares);
+    IReadOnlyList<BackupShareDto> Shares,
+    SplitMode? SplitMode = null);
 
 /// <summary>
 /// Evento dello storico. <c>Id</c> vale solo dentro il file (serve a <c>RevertsEventId</c>): il ripristino
