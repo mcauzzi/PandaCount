@@ -81,21 +81,12 @@ public sealed class ApiProblemExceptionHandler(IProblemDetailsService problemDet
             });
         }
 
-        // Violazione di un vincolo unique (es. due richieste parallele che creano lo stesso membro):
-        // il controllo applicativo è passato per entrambe, il database ne ha fermata una. È un conflitto, non un 500.
-        if (PostgresErrors.IsUniqueViolation(exception))
-        {
-            http.Response.StatusCode = StatusCodes.Status409Conflict;
-            return await problemDetails.TryWriteAsync(new ProblemDetailsContext
-            {
-                HttpContext = http,
-                ProblemDetails = new ProblemDetails
-                {
-                    Status = StatusCodes.Status409Conflict,
-                    Title = "Conflitto con una modifica contemporanea: esiste già un elemento con questi dati. Ricarica e riprova.",
-                },
-            });
-        }
+        // Vincoli del database violati da due richieste parallele: il controllo applicativo è passato per entrambe, il
+        // database ne ha fermata una. È un conflitto, non un 500.
+        if (PostgresErrors.IsUniqueViolation(exception)) // es. due richieste che creano lo stesso membro
+            exception = ApiProblemException.Conflict("Conflitto con una modifica contemporanea: esiste già un elemento con questi dati. Ricarica e riprova.");
+        else if (PostgresErrors.IsForeignKeyViolation(exception)) // es. un movimento nuovo di un membro appena eliminato, o viceversa
+            exception = ApiProblemException.Conflict("Conflitto con una modifica contemporanea: un membro è stato eliminato, oppure ha appena ricevuto un movimento. Ricarica e riprova.");
 
         // Token di concorrenza dei movimenti: due richieste hanno letto la stessa versione e questa è arrivata seconda.
         // Lo stesso errore arriva quando una riga da aggiornare è sparita nel frattempo: resta un conflitto, non un 500.

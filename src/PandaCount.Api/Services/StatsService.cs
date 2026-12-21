@@ -21,7 +21,9 @@ public sealed class StatsFilter
 /// </summary>
 public sealed class StatsService(PandaCountDbContext db, GroupContext group)
 {
-    public async Task<StatsDto> GetAsync(StatsFilter f, CancellationToken ct)
+    public Task<StatsDto> GetAsync(StatsFilter f, CancellationToken ct) => db.ReadConsistentAsync(() => ReadAsync(f, ct), ct);
+
+    private async Task<StatsDto> ReadAsync(StatsFilter f, CancellationToken ct)
     {
         var currency = await db.Groups.Where(g => g.Id == group.GroupId).Select(g => g.Currency).FirstAsync(ct);
 

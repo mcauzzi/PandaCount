@@ -22,7 +22,7 @@ public sealed class ExportService(EntryService entries, AuditService audit)
     /// <summary>Movimenti nel formato dell'import (importi decimali in euro).</summary>
     public async Task<List<TricountEntry>> EntriesAsTricountAsync(EntryFilter filter, CancellationToken ct)
     {
-        var list = await entries.Query(filter).AsSplitQuery().ToListAsync(ct);
+        var list = await entries.ListAllAsync(filter, ct);
         return list.Select(e => new TricountEntry
         {
             Date = e.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
@@ -54,7 +54,7 @@ public sealed class ExportService(EntryService entries, AuditService audit)
     /// </summary>
     public async Task<byte[]> EntriesCsvAsync(EntryFilter filter, CancellationToken ct)
     {
-        var list = await entries.Query(filter).AsSplitQuery().ToListAsync(ct);
+        var list = await entries.ListAllAsync(filter, ct);
         var memberNames = list
             .SelectMany(e => e.Shares.Select(s => s.Member!.Name).Prepend(e.PaidBy!.Name))
             .Distinct()

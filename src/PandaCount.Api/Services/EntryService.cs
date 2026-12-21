@@ -34,7 +34,7 @@ public sealed class EntryFilter
 
 public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, GroupContext group, TimeProvider time)
 {
-    public IQueryable<Entry> Query(EntryFilter f) =>
+    private IQueryable<Entry> Query(EntryFilter f) =>
         Filtered(f)
             .Include(e => e.PaidBy)
             .Include(e => e.Shares).ThenInclude(s => s.Member)
@@ -86,9 +86,17 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
     {
         (page, pageSize) = Paging.Clamp(page, pageSize, Paging.MaxPageSize);
         var q = Query(f);
-        var total = await q.CountAsync(ct);
-        var items = await q.Skip((page - 1) * pageSize).Take(pageSize).AsSplitQuery().ToListAsync(ct);
+        // Conteggio, movimenti e quote (AsSplitQuery) sono query separate.
+        var (total, items) = await db.ReadConsistentAsync(async () =>
+            (await q.CountAsync(ct), await q.Skip((page - 1) * pageSize).Take(pageSize).AsSplitQuery().ToListAsync(ct)), ct);
         return new PagedResult<EntryDto>(items.Select(e => Mapping.ToDto(e)).ToList(), page, pageSize, total);
+    }
+
+    /// <summary>Tutti i movimenti che passano i filtri, nell'ordine dell'elenco (export).</summary>
+    public Task<List<Entry>> ListAllAsync(EntryFilter f, CancellationToken ct)
+    {
+        var q = Query(f).AsSplitQuery();
+        return db.ReadConsistentAsync(() => q.ToListAsync(ct), ct);
     }
 
     public async Task<EntryDto> GetAsync(Guid id, CancellationToken ct) =>
