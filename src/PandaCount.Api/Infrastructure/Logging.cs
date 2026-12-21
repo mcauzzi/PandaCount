@@ -67,6 +67,15 @@ public static class Logging
         && e.Properties.GetValueOrDefault("commandText") is ScalarValue { Value: string sql }
         && sql.Contains("ef_migrations", StringComparison.Ordinal);
 
+    /// <summary>Chiave di <c>HttpContext.Items</c>: la richiesta è stata rifiutata oltre un limite e non si registra.</summary>
+    private static readonly object QuietItem = new();
+
+    /// <summary>
+    /// Toglie dal log l'evento di questa richiesta, rifiutata oltre un limite: lo riassume l'avviso scritto al primo
+    /// rifiuto (<see cref="FailedAccessLimiter.ShouldReport"/>).
+    /// </summary>
+    public static void SuppressRequestLog(HttpContext http) => http.Items[QuietItem] = true;
+
     /// <summary>Un evento per richiesta HTTP con metodo, rotta, stato, durata, membro e TraceId.</summary>
     public static IApplicationBuilder UsePandaCountRequestLogging(this IApplicationBuilder app) =>
         app.UseSerilogRequestLogging(o =>
@@ -77,6 +86,7 @@ public static class Logging
             o.GetLevel = (http, _, ex) =>
                 http.Request.Path.StartsWithSegments("/healthz") ? LogEventLevel.Verbose // fuori dal log: lo chiama Prometheus di continuo
                 : ex is not null || http.Response.StatusCode >= 500 ? LogEventLevel.Error
+                : http.Items.ContainsKey(QuietItem) ? LogEventLevel.Verbose
                 : LogEventLevel.Information;
             o.EnrichDiagnosticContext = (diag, http) =>
             {

@@ -427,7 +427,7 @@ Solo variabili d'ambiente (o `appsettings`).
 | `TZ` | no | Fuso orario per date e ore nei CSV (es. `Europe/Rome`). |
 | `Serilog__MinimumLevel__Default` | no | Livello di log (`Information` di default). Anche `Serilog__MinimumLevel__Override__<categoria>`. |
 | `Serilog__Json` | no | `true`/`false`: forza il formato JSON. Default: JSON fuori da Development, testo leggibile in Development. |
-| `Access__FailedAttemptsPerMinute` | no | Tentativi con token sbagliato per IP al minuto (default 10), poi `429`. |
+| `Access__FailedAttemptsPerMinute` | no | Tentativi con token sbagliato per IP al minuto (default 10), poi `429`. Oltre il limite i rifiuti non finiscono più nei log uno per uno: un solo avviso al minuto per IP. |
 | `Access__RequestsPerMinutePerToken` | no | Limite generale per token (default 600/min). |
 | `Access__ImportExportPerMinute` | no | Import ed export per token (default 20/min). |
 | `OpenApi__Enabled` | no | Espone `/openapi/v1.json` anche fuori da Development (default no). |
@@ -450,14 +450,16 @@ environment:
   quindi un client non può falsificare il proprio IP.
 - Da un proxy dichiarato si usa solo l'ultimo indirizzo di `X-Forwarded-For` (un solo livello di proxy).
 - Il limite sui tentativi con token sbagliato (`Access__FailedAttemptsPerMinute`) vale per indirizzo
-  IPv4 e per prefisso `/64` IPv6. Un token valido passa sempre, anche da un IP bloccato.
+  IPv4 e per prefisso `/64` IPv6. Un token valido passa sempre, anche da un IP bloccato
+  (il link di un gruppo creato da meno di un secondo può ricevere un `429`: basta riprovare).
 
 ### Log
 
 Una riga JSON compatta per evento su stdout (formato Serilog "rendered compact"), con `@tr`
 (TraceId) e `@sp` (SpanId) in ogni riga della richiesta. Un evento per richiesta HTTP con metodo,
 rotta, stato, durata e membro (`X-PandaCount-Member`; `MemberVerified` se la richiesta aveva la chiave di un
-nome protetto). `/healthz` non viene registrato. Token, header `Authorization`, chiavi dei nomi protetti
+nome protetto). `/healthz` e le richieste rifiutate oltre i limiti (`429`) non vengono registrati: per i limiti c'è un
+avviso al minuto per IP. Token, header `Authorization`, chiavi dei nomi protetti
 (header `X-PandaCount-Member-Key` e `X-PandaCount-New-Member-Key`) e corpi delle richieste non finiscono mai
 nei log; un percorso del tipo
 `/g/<token>` (anche `//g/...`, `/g%2F...`) viene scritto come `/g/***` in ogni proprietà, compreso

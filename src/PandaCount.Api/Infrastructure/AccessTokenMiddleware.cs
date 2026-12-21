@@ -20,12 +20,15 @@ namespace PandaCount.Api.Infrastructure;
 /// (se ne confronta l'hash SHA-256, a tempo costante); altrimenti la richiesta è rifiutata con 403 e un <c>code</c>.
 /// Una chiave sbagliata conta tra i tentativi falliti, come un token sbagliato; oltre il limite il 429 porta
 /// lo stesso <c>code</c> del 403.
+/// Oltre il limite un indirizzo non fa più lavorare il database con token inventati (<see cref="GroupTokenIndex"/>) e i
+/// suoi rifiuti si registrano una volta al minuto.
 /// </summary>
 public sealed class AccessTokenMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(
         HttpContext http,
         FailedAccessLimiter limiter,
+        GroupTokenIndex tokens,
         IOptions<AdminOptions> adminOptions,
         GroupContext group,
         RequestActor actor,
@@ -64,7 +67,7 @@ public sealed class AccessTokenMiddleware(RequestDelegate next)
             return;
         }
 
-        var found = await FindGroupAsync(http, token);
+        var found = await FindGroupAsync(http, limiter, tokens, token);
         if (found is null)
         {
             await Reject(http, problems, limiter, logger, ip, token, "gruppo");
@@ -143,13 +146,10 @@ public sealed class AccessTokenMiddleware(RequestDelegate next)
 
         if (matched is null)
         {
-            // La chiave ricevuta non si registra mai. Senza chiavi registrate (protezione azzerata) non c'è nulla
-            // da indovinare: il rifiuto dice solo al dispositivo che la sua chiave non vale più.
-            logger.LogWarning("Chiave del membro {MemberId} rifiutata per {RemoteIp}: {KeyState}.",
-                memberId, ip, keys.Count == 0 ? "il nome non è più protetto" : "non valida");
             if (keys.Count > 0
                 && !limiter.TryRegisterFailure(FailedAccessLimiter.PartitionKey(http.Connection.RemoteIpAddress), out var retryAfter))
             {
+                ReportOverLimit(http, limiter, logger, ip);
                 http.Response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
                 // Anche oltre il limite la risposta porta il code: un dispositivo con una chiave non più valida
                 // (dispositivo rimosso) fa più richieste insieme e deve capire dalla prima risposta che arriva,
@@ -160,6 +160,10 @@ public sealed class AccessTokenMiddleware(RequestDelegate next)
                     ProblemCodes.MemberKeyInvalid);
                 return false;
             }
+            // La chiave ricevuta non si registra mai. Senza chiavi registrate (protezione azzerata) non c'è nulla
+            // da indovinare: il rifiuto dice solo al dispositivo che la sua chiave non vale più.
+            logger.LogWarning("Chiave del membro {MemberId} rifiutata per {RemoteIp}: {KeyState}.",
+                memberId, ip, keys.Count == 0 ? "il nome non è più protetto" : "non valida");
             await WriteProblem(http, problems, StatusCodes.Status403Forbidden,
                 "La chiave di questo dispositivo non vale più per questo nome: scegli di nuovo chi sei.",
                 ProblemCodes.MemberKeyInvalid);
@@ -178,10 +182,13 @@ public sealed class AccessTokenMiddleware(RequestDelegate next)
 
     private sealed record FoundGroup(Guid Id, string Name, DateTimeOffset? ArchivedAt, byte[] Hash);
 
-    private static async Task<FoundGroup?> FindGroupAsync(HttpContext http, string? token)
+    private static async Task<FoundGroup?> FindGroupAsync(HttpContext http, FailedAccessLimiter limiter, GroupTokenIndex tokens, string? token)
     {
         if (!Secrets.LooksLikeGroupToken(token)) return null;
         var hash = Secrets.Hash(token!);
+        if (limiter.IsOverLimit(FailedAccessLimiter.PartitionKey(http.Connection.RemoteIpAddress))
+            && !await tokens.MayContainAsync(hash, http.RequestAborted))
+            return null;
         var db = http.RequestServices.GetRequiredService<PandaCountDbContext>();
         // Ricerca per hash (indice unico), poi confronto a tempo costante dell'hash trovato.
         var found = await db.Groups.AsNoTracking()
@@ -195,19 +202,28 @@ public sealed class AccessTokenMiddleware(RequestDelegate next)
         HttpContext http, IProblemDetailsService problems, FailedAccessLimiter limiter,
         ILogger logger, string ip, string? token, string kind)
     {
-        // Il token ricevuto non si registra mai, nemmeno se sbagliato.
-        logger.LogWarning("Accesso {Kind} negato a {RemoteIp}: token {TokenState}.",
-            kind, ip, token is null ? "mancante" : "non valido");
         if (!limiter.TryRegisterFailure(FailedAccessLimiter.PartitionKey(http.Connection.RemoteIpAddress), out var retryAfter))
         {
+            ReportOverLimit(http, limiter, logger, ip);
             http.Response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
             await WriteProblem(http, problems, StatusCodes.Status429TooManyRequests,
                 "Troppi tentativi con un link non valido. Riprova tra un minuto.");
             return;
         }
+        // Il token ricevuto non si registra mai, nemmeno se sbagliato.
+        logger.LogWarning("Accesso {Kind} negato a {RemoteIp}: token {TokenState}.",
+            kind, ip, token is null ? "mancante" : "non valido");
         http.Response.Headers.WWWAuthenticate = "Bearer";
         await WriteProblem(http, problems, StatusCodes.Status401Unauthorized,
             kind == "admin" ? "Token di amministrazione mancante o non valido." : "Link del gruppo mancante o non valido.");
+    }
+
+    /// <summary>Oltre il limite: un solo avviso al minuto per indirizzo, e nessun evento per le singole richieste.</summary>
+    private static void ReportOverLimit(HttpContext http, FailedAccessLimiter limiter, ILogger logger, string ip)
+    {
+        Logging.SuppressRequestLog(http);
+        if (limiter.ShouldReport("tentativi " + FailedAccessLimiter.PartitionKey(http.Connection.RemoteIpAddress)))
+            logger.LogWarning("Troppi tentativi falliti da {RemoteIp}: per un minuto i suoi altri rifiuti non si registrano.", ip);
     }
 
     internal static async Task WriteProblem(HttpContext http, IProblemDetailsService problems, int status, string title, string? code = null)

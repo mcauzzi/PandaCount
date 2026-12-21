@@ -90,6 +90,56 @@ public class AccessTests
         Assert.Equal(HttpStatusCode.TooManyRequests, (await bad.GetAsync("/api/me")).StatusCode);
     }
 
+    [Fact]
+    public async Task A_flood_of_bad_tokens_neither_fills_the_logs_nor_queries_the_database()
+    {
+        await using var app = new TestApp(new()
+        {
+            ["Access:FailedAttemptsPerMinute"] = "3",
+            ["Serilog:MinimumLevel:Override:Microsoft.EntityFrameworkCore.Database.Command"] = "Information",
+        });
+        var g = await app.CreateGroupAsync();
+        var c = app.Anonymous();
+        static string Random() => PandaCount.Api.Infrastructure.Secrets.GenerateToken();
+        const string flooder = "192.0.2.10";
+        for (var i = 0; i < 3; i++)
+            Assert.Equal(HttpStatusCode.Unauthorized, (await c.SendAsync(Me(Random(), flooder))).StatusCode);
+
+        var before = app.Logs.Events.Count;
+        for (var i = 0; i < 100; i++)
+            Assert.Equal(HttpStatusCode.TooManyRequests, (await c.SendAsync(Me(Random(), flooder))).StatusCode);
+        // Un gruppo dietro lo stesso indirizzo (NAT) continua a lavorare; l'evento della sua richiesta chiude la raffica.
+        Assert.Equal(HttpStatusCode.OK, (await c.SendAsync(Me(g.Token, flooder))).StatusCode);
+        await app.Logs.WaitForAsync(e => e.Properties.ContainsKey("StatusCode") && e.RenderMessage().Contains("risposto 200"));
+
+        var events = app.Logs.Events.Skip(before).ToList();
+        var warning = Assert.Single(events, e => e.Level == Serilog.Events.LogEventLevel.Warning);
+        Assert.Contains("Troppi tentativi falliti", warning.RenderMessage());
+        Assert.DoesNotContain(events, e => e.RenderMessage().Contains("risposto 429"));
+        // Le query restano poche qualunque sia il numero di tentativi: l'elenco si rilegge al massimo una volta al secondo.
+        Assert.InRange(events.Count(e => e.RenderMessage().Contains("access_token_hash")), 1, 20);
+
+        // Anche un gruppo creato durante la raffica entra, al più tardi alla lettura successiva.
+        var created = await app.CreateGroupAsync("Nuovo");
+        var status = HttpStatusCode.TooManyRequests;
+        for (var i = 0; i < 100 && status != HttpStatusCode.OK; i++)
+        {
+            if (i > 0) await Task.Delay(100);
+            status = (await c.SendAsync(Me(created.Token, flooder))).StatusCode;
+        }
+        Assert.Equal(HttpStatusCode.OK, status);
+    }
+
+    [Fact]
+    public async Task Requests_over_the_general_limit_are_logged_once()
+    {
+        await using var app = new TestApp(new() { ["Access:RequestsPerMinutePerToken"] = "2" });
+        var g = await app.CreateGroupAsync();
+        for (var i = 0; i < 20; i++) await g.Client().GetAsync("/api/me");
+        Assert.Single(app.Logs.Events, e => e.RenderMessage().Contains("Limite di richieste superato"));
+        Assert.DoesNotContain(app.Logs.Events, e => e.RenderMessage().Contains("risposto 429"));
+    }
+
     private static HttpRequestMessage Me(string token, string remoteIp, string? forwardedFor = null)
     {
         var req = new HttpRequestMessage(HttpMethod.Get, "/api/me");

@@ -17,7 +17,8 @@ PandaCount è esposto su internet e non ha account: chi ha il link di un gruppo 
   confrontato a tempo costante.
 - Ogni query è filtrata sul gruppo ricavato dal token; un id di un altro gruppo risponde 404.
 - Rate limiting: tentativi con token sbagliato per IP (IPv6: per /64; un token valido passa sempre),
-  richieste per token, import/export. `X-Forwarded-For` è accettato solo dai proxy in `Proxy__KnownNetworks`.
+  richieste per token, import/export. Chi supera il limite non fa lavorare il database (i suoi token si cercano in
+  memoria) né riempie i log (un avviso al minuto per IP). `X-Forwarded-For` è accettato solo dai proxy in `Proxy__KnownNetworks`.
 - Le risposte sono compresse anche su HTTPS, tranne quelle con un segreto in chiaro (link di un gruppo: creazione,
   rotazione, ripristino), per escludere attacchi come BREACH. Non ci sono cookie: un altro sito non può far partire
   richieste autenticate dal browser della vittima.
