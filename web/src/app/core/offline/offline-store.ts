@@ -8,7 +8,8 @@ import type { AuditEvent, Balance, Entry, Me, Member, Settlement } from '../http
 // spazio finito) l'app funziona lo stesso, solo senza dati offline.
 
 export const OFFLINE_DB_NAME = 'pandacount-offline';
-const DB_VERSION = 1;
+/** 2: i movimenti hanno `splitMode` e `weight`; i dati di prima si buttano e si riscaricano. */
+const DB_VERSION = 2;
 /** Un record per gruppo: tutto tranne i movimenti. Chiave: groupId. */
 const GROUPS = 'groups';
 /** Un record per movimento. Chiave: [groupId, id]; indice `groupId` per leggerli o eliminarli insieme. */
@@ -81,10 +82,9 @@ export class OfflineStore {
       const request = idb.open(OFFLINE_DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
         const db = request.result;
-        if (!db.objectStoreNames.contains(GROUPS)) db.createObjectStore(GROUPS, { keyPath: 'groupId' });
-        if (!db.objectStoreNames.contains(ENTRIES)) {
-          db.createObjectStore(ENTRIES, { keyPath: ['groupId', 'id'] }).createIndex(BY_GROUP, 'groupId');
-        }
+        for (const name of [GROUPS, ENTRIES]) if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
+        db.createObjectStore(GROUPS, { keyPath: 'groupId' });
+        db.createObjectStore(ENTRIES, { keyPath: ['groupId', 'id'] }).createIndex(BY_GROUP, 'groupId');
       };
       request.onsuccess = () => {
         const db = request.result;
@@ -117,6 +117,25 @@ export class OfflineStore {
       await deleteGroupEntries(store, snapshot.groupId);
       for (const entry of entries) store.put({ groupId: snapshot.groupId, id: entry.id, entry } satisfies EntryRecord);
       tx.objectStore(GROUPS).put(group satisfies SavedGroupData);
+      await done(tx);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Come `save`, ma dei movimenti scrive solo quelli indicati (cambiati dall'ultima sincronizzazione): gli
+   * altri salvati restano. false se nel frattempo i dati del gruppo sono stati eliminati.
+   */
+  async patch(group: SavedGroupData, changed: readonly Entry[]): Promise<boolean> {
+    try {
+      const db = await this.open();
+      const tx = db.transaction([GROUPS, ENTRIES], 'readwrite');
+      const groups = tx.objectStore(GROUPS);
+      if (!(await result<IDBValidKey | undefined>(groups.getKey(group.groupId)))) return false;
+      for (const entry of changed) tx.objectStore(ENTRIES).put({ groupId: group.groupId, id: entry.id, entry } satisfies EntryRecord);
+      groups.put(group);
       await done(tx);
       return true;
     } catch {

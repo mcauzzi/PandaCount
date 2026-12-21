@@ -67,7 +67,7 @@ describe('OfflineStore: versione e valuta estera', () => {
     expect(read?.shares[0].originalAmountCents).toBe(5000);
   });
 
-  it('record scritti dalla versione precedente dell\'app: stesso database, nessuna migrazione, si leggono come prima', async () => {
+  it('record scritti dalla versione precedente dell\'app: si buttano (li riscarica la prossima sincronizzazione)', async () => {
     // Database creato "dalla versione precedente": stessi store, record senza i campi nuovi.
     const idb = new IDBFactory();
     await new Promise<void>((resolve, reject) => {
@@ -92,20 +92,26 @@ describe('OfflineStore: versione e valuta estera', () => {
     });
 
     const s = store(idb);
-    const entries = await s.entries('g1');
-    expect(entries.map((e) => e.id)).toEqual(['vecchio']);
-    const read = entries[0];
-    expect(read.version).toBeUndefined();
-    expect(hasOriginal(read)).toBe(false);
-    expect(nbsp(formatWithOriginal(read, 'EUR'))).toBe('10,00 €');
-    expect(filterEntries(entries, { q: 'cena' })).toHaveLength(1);
+    expect(await s.group('g1')).toBeNull();
+    expect(await s.entries('g1')).toEqual([]);
 
-    // La sincronizzazione successiva li sostituisce con i record completi, vecchi e nuovi insieme.
     await s.save(snapshot([{ ...legacy, version: 1 } as Entry, foreign]));
     expect((await s.entries('g1')).map((e) => [e.id, e.version, e.originalCurrency ?? null])).toEqual([
       ['nuovo', 3, 'USD'],
       ['vecchio', 1, null],
     ]);
+  });
+});
+
+describe('Movimenti senza i campi nuovi', () => {
+  it('un movimento senza version né valuta si legge come uno nella valuta del gruppo', async () => {
+    const s = store(new IDBFactory());
+    await s.save(snapshot([legacy]));
+    const [read] = await s.entries('g1');
+    expect(read.version).toBeUndefined();
+    expect(hasOriginal(read)).toBe(false);
+    expect(nbsp(formatWithOriginal(read, 'EUR'))).toBe('10,00 €');
+    expect(filterEntries([read], { q: 'cena' })).toHaveLength(1);
   });
 });
 

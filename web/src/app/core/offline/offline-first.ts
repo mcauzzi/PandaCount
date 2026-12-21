@@ -48,6 +48,15 @@ export class OfflineFirst<K = string> {
     return this.shownFor === key;
   }
 
+  /** I dati mostrati non ci sono più: le richieste in corso non valgono e la prossima parte da capo. */
+  reset(): void {
+    this.request++;
+    this.shownFor = null;
+    this.loading.set(false);
+    this.error.set('');
+    this.fromDevice.set(false);
+  }
+
   async load<R, S>(o: OfflineFirstLoad<K, R, S>): Promise<void> {
     const request = ++this.request;
     this.loading.set(true);

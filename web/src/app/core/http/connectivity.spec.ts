@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import createClient from 'openapi-fetch';
 import type { paths } from '../../api/schema';
 import { ApiError, SW_BYPASS_HEADER, adminAuthMiddleware, connectivityMiddleware, groupAuthMiddleware, isNetworkError, unwrap } from './api';
-import { Connectivity } from './connectivity';
+import { Connectivity, STALE_AFTER_MS } from './connectivity';
 
 describe('Connectivity', () => {
   beforeEach(() => TestBed.resetTestingModule());
@@ -24,6 +24,31 @@ describe('Connectivity', () => {
     expect(c.offline()).toBe(true);
     c.reached();
     expect(c.offline()).toBe(false);
+  });
+
+  it('tornando in primo piano chiede di aggiornare se i dati sono vecchi, non se sono appena arrivati', () => {
+    vi.useFakeTimers();
+    try {
+      const c = TestBed.inject(Connectivity);
+      const back = () => document.dispatchEvent(new Event('visibilitychange'));
+      const before = c.retry();
+      vi.advanceTimersByTime(STALE_AFTER_MS - 1000);
+      back();
+      expect(c.retry()).toBe(before);
+      vi.advanceTimersByTime(2000);
+      back();
+      expect(c.retry()).toBe(before + 1);
+      // Appena chiesto (o appena sincronizzato): non si ripete.
+      back();
+      expect(c.retry()).toBe(before + 1);
+      vi.advanceTimersByTime(STALE_AFTER_MS);
+      c.refreshed();
+      vi.advanceTimersByTime(1000);
+      back();
+      expect(c.retry()).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
