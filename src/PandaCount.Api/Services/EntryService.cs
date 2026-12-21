@@ -34,7 +34,7 @@ public sealed class EntryFilter
 
 public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, GroupContext group, TimeProvider time)
 {
-    public IQueryable<Entry> Query(EntryFilter f) =>
+    private IQueryable<Entry> Query(EntryFilter f) =>
         Filtered(f)
             .Include(e => e.PaidBy)
             .Include(e => e.Shares).ThenInclude(s => s.Member)
@@ -86,9 +86,17 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
     {
         (page, pageSize) = Paging.Clamp(page, pageSize, Paging.MaxPageSize);
         var q = Query(f);
-        var total = await q.CountAsync(ct);
-        var items = await q.Skip((page - 1) * pageSize).Take(pageSize).AsSplitQuery().ToListAsync(ct);
+        // Conteggio, movimenti e quote (AsSplitQuery) sono query separate.
+        var (total, items) = await db.ReadConsistentAsync(async () =>
+            (await q.CountAsync(ct), await q.Skip((page - 1) * pageSize).Take(pageSize).AsSplitQuery().ToListAsync(ct)), ct);
         return new PagedResult<EntryDto>(items.Select(e => Mapping.ToDto(e)).ToList(), page, pageSize, total);
+    }
+
+    /// <summary>Tutti i movimenti che passano i filtri, nell'ordine dell'elenco (export).</summary>
+    public Task<List<Entry>> ListAllAsync(EntryFilter f, CancellationToken ct)
+    {
+        var q = Query(f).AsSplitQuery();
+        return db.ReadConsistentAsync(() => q.ToListAsync(ct), ct);
     }
 
     public async Task<EntryDto> GetAsync(Guid id, CancellationToken ct) =>
@@ -293,6 +301,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
         entry.OriginalCurrency = computed.OriginalCurrency;
         entry.OriginalTotalCents = computed.OriginalTotalCents;
         entry.ExchangeRate = computed.ExchangeRate;
+        entry.SplitMode = req.SplitMode;
 
         // Aggiorna le quote sul posto (la chiave è entry_id + member_id).
         var shares = computed.Shares;
@@ -303,6 +312,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
             {
                 existing.AmountCents = share.Amount;
                 existing.OriginalAmountCents = share.OriginalAmount;
+                existing.Weight = share.Weight;
                 existing.Member = members[existing.MemberId];
             }
             else entry.Shares.Remove(existing);
@@ -315,21 +325,27 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
                 Member = members[share.MemberId],
                 AmountCents = share.Amount,
                 OriginalAmountCents = share.OriginalAmount,
+                Weight = share.Weight,
             });
         // Mantiene l'ordine deterministico anche negli snapshot.
         var order = shares.Select((s, i) => (s.MemberId, i)).ToDictionary(x => x.MemberId, x => x.i);
         entry.Shares.Sort((a, b) => order[a.MemberId].CompareTo(order[b.MemberId]));
     }
 
-    /// <summary>Quota calcolata: importo nella valuta del gruppo e, per i movimenti in valuta estera, nella valuta originale.</summary>
-    public sealed record ComputedShare(Guid MemberId, long Amount, long? OriginalAmount);
+    /// <summary>
+    /// Quota calcolata: importo nella valuta del gruppo, per i movimenti in valuta estera anche nella valuta originale,
+    /// e peso nella divisione <c>weights</c>.
+    /// </summary>
+    public sealed record ComputedShare(Guid MemberId, long Amount, long? OriginalAmount, int? Weight);
 
     /// <summary>Importi da salvare: totale e quote nella valuta del gruppo, più i dati della valuta originale se usata.</summary>
     public sealed record ComputedEntry(
         long TotalCents, string? OriginalCurrency, long? OriginalTotalCents, decimal? ExchangeRate, IReadOnlyList<ComputedShare> Shares);
 
     /// <summary>
-    /// Valida la richiesta e restituisce totale e quote (in centesimi) da salvare. Le quote a zero non vengono salvate.
+    /// Valida la richiesta e restituisce totale e quote (in centesimi) da salvare. Con gli importi esatti le quote a zero
+    /// non vengono salvate; con <c>equal</c> e <c>weights</c> restano, perché chi partecipa alla divisione conta anche se
+    /// il totale è troppo piccolo per dargli un centesimo: senza, riaprendo il movimento sparirebbe dai partecipanti.
     /// <para>
     /// Movimento in valuta estera (<c>OriginalCurrency</c> + <c>ExchangeRate</c>): il totale della richiesta e le quote
     /// sono nella valuta originale. Il totale nella valuta del gruppo è <c>round(originale × cambio)</c>; le quote si
@@ -399,6 +415,10 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
             errors.Add(nameof(req.Shares), "Lo stesso membro compare più volte nelle quote.");
         foreach (var s in shares.Where(s => !members.ContainsKey(s.MemberId)))
             errors.Add(nameof(req.Shares), $"Il membro {s.MemberId} non fa parte del gruppo.");
+        // Solo qui, nelle richieste: import, ripristino e annullamenti accettano i movimenti così che esistono già.
+        var recipients = shares.Where(s => req.SplitMode != SplitMode.Exact || s.AmountCents != 0).ToList();
+        if (req.Type == EntryType.Transfer && recipients.Count > 0 && recipients.All(s => s.MemberId == req.PaidById))
+            errors.Add(nameof(req.Shares), "In un trasferimento chi dà i soldi non può essere l'unico a riceverli: indica un altro membro.");
         errors.ThrowIfAny();
 
         // Ordine deterministico per distribuire i centesimi di resto: nome (ordinale), poi id.
@@ -435,9 +455,12 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
                 break;
         }
 
+        int? Weight(ShareInput s) => req.SplitMode == SplitMode.Weights ? s.Weight : null;
+        var keepZero = req.SplitMode != SplitMode.Exact;
+
         if (!foreign)
             return new ComputedEntry(req.TotalCents, null, null, null,
-                ordered.Select((s, i) => new ComputedShare(s.MemberId, amounts[i], null)).Where(x => x.Amount > 0).ToList());
+                ordered.Select((s, i) => new ComputedShare(s.MemberId, amounts[i], null, Weight(s))).Where(x => keepZero || x.Amount > 0).ToList());
 
         // Valuta estera: totale convertito con decimal (mai double), quote convertite in proporzione.
         var total = SplitCalculator.ConvertTotal(req.TotalCents, rate!.Value);
@@ -449,7 +472,8 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
         var converted = SplitCalculator.Proportional(total, amounts);
         // Resta ogni quota con un importo originale, anche se convertita vale zero: serve a riaprire il movimento com'era.
         return new ComputedEntry(total, currency, req.TotalCents, Money.NormalizeRate(rate.Value),
-            ordered.Select((s, i) => new ComputedShare(s.MemberId, converted[i], amounts[i])).Where(x => x.OriginalAmount > 0).ToList());
+            ordered.Select((s, i) => new ComputedShare(s.MemberId, converted[i], amounts[i], Weight(s)))
+                .Where(x => keepZero || x.OriginalAmount > 0).ToList());
     }
 
     private static string EscapeLike(string s) =>

@@ -90,6 +90,12 @@ ins {
   outline-offset: 2px;
 }
 
+/* Titolo e contenuto ricevono il focus dal codice dopo un cambio di pagina: non sono controlli. */
+h1:focus,
+main:focus {
+  outline: none;
+}
+
 ::selection {
   background: var(--color-primary-soft);
   color: var(--color-text);

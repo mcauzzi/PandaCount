@@ -54,6 +54,7 @@
   --fab-size: 56px; /* pulsante flottante "Nuovo movimento" */
   --row-size-lg: 64px; /* righe di elenco con avatar e due righe di testo */
   --content-width: 46rem;
+  --content-width-wide: 72rem; /* barra in alto su schermi larghi */
   --topbar-height: 56px;
   --tabbar-height: 64px;
   --avatar-size: 40px;
@@ -106,9 +107,9 @@
   --color-tabbar: light-dark(rgb(255 255 255 / 0.94), rgb(26 30 27 / 0.94));
   --color-shadow: light-dark(rgb(30 40 30 / 0.12), rgb(0 0 0 / 0.5));
 
-  /* Logo (panda) */
+  /* Logo (panda): orecchie e macchie restano nere, nel tema scuro le stacca dallo sfondo un contorno chiaro. */
   --color-logo-face: light-dark(#ffffff, #f2f4ef);
-  --color-logo-ink: light-dark(#1b1e1b, #1b1e1b);
+  --color-logo-ink: #1b1e1b;
   --color-logo-ring: light-dark(#1b1e1b, #f2f4ef);
 
   /* Avatar: otto tinte, testo e sfondo */
@@ -141,6 +142,11 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
+}
+
+/* Pagine da finire o annullare (form, «Chi sei?»): senza barra in basso quello che le sta sopra scende. */
+:root:has(app-shell.is-focused) {
+  --tabbar-height: 0px;
 }
 
 @media (prefers-reduced-motion: reduce) {

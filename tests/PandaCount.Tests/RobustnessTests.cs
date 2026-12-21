@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using PandaCount.Api.Infrastructure;
 using PandaCount.Shared;
 using PandaCount.Tests.Infrastructure;
 
@@ -145,6 +146,19 @@ public class RobustnessTests
         var items = doc.RootElement.GetProperty("items");
         Assert.Equal(JsonValueKind.Array, items.ValueKind);
         if (url.Contains("2147483647")) Assert.Equal(0, items.GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Requests_on_a_whole_group_have_the_long_timeout()
+    {
+        await using var app = new TestApp();
+        var policies = app.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .Where(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Timeouts.RequestTimeoutAttribute>()?.PolicyName == RequestTimeouts.Long)
+            .Select(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()!.EndpointName);
+        Assert.Equal(["AdminBackupGroup", "AdminRestoreGroup", "AdminRevertAuditEvent", "AdminRevertGroupTo", "ImportTricount", "RevertAuditEvent"],
+            policies.Order(StringComparer.Ordinal));
+        var options = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Timeouts.RequestTimeoutOptions>>().Value;
+        Assert.Equal(TimeSpan.FromMinutes(2), options.Policies[RequestTimeouts.Long].Timeout);
     }
 
     [Fact]

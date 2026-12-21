@@ -24,7 +24,7 @@ public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, Gro
     public async Task<MemberDto> CreateAsync(CreateMemberRequest req, CancellationToken ct)
     {
         var name = ValidateName(req.Name);
-        await EnsureUniqueAsync(name, null, ct);
+        await GroupRules.EnsureMemberNameFreeAsync(db, group.GroupId, name, null, ct);
         var member = NewMember(name);
         db.Members.Add(member);
         audit.Add(AuditAction.Created, AuditEntityType.Member, member.Id.ToString(), null, AuditSnapshots.Of(member));
@@ -40,7 +40,7 @@ public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, Gro
         if (req.Name is not null)
         {
             var name = ValidateName(req.Name);
-            await EnsureUniqueAsync(name, id, ct);
+            if (name != member.Name) await GroupRules.EnsureMemberNameFreeAsync(db, group.GroupId, name, id, ct);
             member.Name = name;
         }
         if (req.IsArchived is { } archived)
@@ -85,12 +85,6 @@ public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, Gro
         await db.Members.FirstOrDefaultAsync(m => m.Id == id && m.GroupId == group.GroupId, ct)
         ?? throw ApiProblemException.NotFound("Membro");
 
-    private async Task EnsureUniqueAsync(string name, Guid? exceptId, CancellationToken ct)
-    {
-        if (await db.Members.AnyAsync(m => m.GroupId == group.GroupId && m.Name == name && m.Id != exceptId, ct))
-            throw ApiProblemException.Conflict($"Esiste già un membro che si chiama \"{name}\".");
-    }
-
     /// <summary>Dati di pagamento normalizzati; 400 con un errore per campo (<c>payment.iban</c>, …) se qualcuno non va.</summary>
     private static MemberPaymentDto ValidatePayment(MemberPaymentDto payment)
     {
@@ -109,10 +103,11 @@ public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, Gro
     {
         var trimmed = name?.Trim() ?? "";
         if (trimmed.Length == 0) throw ApiProblemException.Validation("name", "Il nome è obbligatorio.");
-        if (trimmed.Length > MaxNameLength)
-            throw ApiProblemException.Validation("name", $"Il nome può avere al massimo {MaxNameLength} caratteri.");
         if (!Limits.IsCleanText(trimmed))
             throw ApiProblemException.Validation("name", "Il nome contiene caratteri non ammessi.");
-        return trimmed;
+        var normalized = MemberNames.Normalize(trimmed);
+        if (normalized.Length > MaxNameLength)
+            throw ApiProblemException.Validation("name", $"Il nome può avere al massimo {MaxNameLength} caratteri.");
+        return normalized;
     }
 }

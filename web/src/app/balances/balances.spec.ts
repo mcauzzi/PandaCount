@@ -6,6 +6,8 @@ import { ApiError, GroupApi, type Member } from '../core/http/api';
 import { Connectivity } from '../core/http/connectivity';
 import { GroupSession } from '../core/group/session';
 import { type GroupSnapshot, OFFLINE_IDB, OfflineStore } from '../core/offline/offline-store';
+import { OutboxStore } from '../core/offline/outbox-store';
+import { Confirm } from '../core/ui/ui';
 import { BalancesPage } from './balances';
 
 const IBAN = 'IT60X0542811101000000123456';
@@ -39,7 +41,12 @@ const snapshot = (): GroupSnapshot =>
     entries: [],
   }) as unknown as GroupSnapshot;
 
-async function setup(online: boolean) {
+interface PostInit {
+  params: { header: { 'Idempotency-Key': string } };
+  body: { type: string };
+}
+
+async function setup(online: boolean, memberId = 'a', post: (init: PostInit) => Promise<unknown> = () => Promise.reject(new Error('non atteso'))) {
   TestBed.resetTestingModule();
   const offline = signal(!online);
   const savedMembers = signal<Member[]>([]);
@@ -49,15 +56,18 @@ async function setup(online: boolean) {
         online
           ? Promise.resolve({ data: path === '/api/balances' ? { currency: 'EUR', balances } : settlements, response: new Response(null, { status: 200 }) })
           : Promise.reject(new ApiError(0, 'Rete assente')),
+      POST: (_path: string, init: PostInit) => post(init),
     },
   };
   const session = {
     group: signal({ groupId: 'g1' }),
     version: signal(0),
-    memberId: signal<string | null>('a'),
+    memberId: signal<string | null>(memberId),
     members: savedMembers,
     currency: computed(() => 'EUR'),
     readOnly: computed(() => false),
+    memberName: (id: string) => members.find((m) => m.id === id)?.name ?? '—',
+    changed: vi.fn(),
   };
   TestBed.configureTestingModule({
     providers: [
@@ -65,7 +75,7 @@ async function setup(online: boolean) {
       { provide: OFFLINE_IDB, useValue: new IDBFactory() },
       { provide: GroupApi, useValue: api },
       { provide: GroupSession, useValue: session },
-      { provide: Connectivity, useValue: { offline } },
+      { provide: Connectivity, useValue: { offline, retry: signal(0) } },
     ],
   });
   // Dati dell'ultima sincronizzazione nel vero OfflineStore (IndexedDB finto): i membri con i dati di pagamento.
@@ -80,12 +90,25 @@ async function setup(online: boolean) {
     await fixture.whenStable();
     fixture.detectChanges();
   }
-  return fixture.nativeElement as HTMLElement;
+  const el = fixture.nativeElement as HTMLElement;
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+      fixture.detectChanges();
+    }
+  };
+  /** «Segna come pagato» sul rimborso `i`, con la conferma. */
+  const markPaid = async (i: number) => {
+    Array.from(el.querySelectorAll('.settlement')[i].querySelectorAll('button')).find((b) => b.textContent.includes('Segna come pagato'))!.click();
+    TestBed.inject(Confirm).close(true);
+    await settle();
+  };
+  return { el, markPaid };
 }
 
 describe('BalancesPage: come pagare nei rimborsi suggeriti', () => {
   it('sotto il rimborso verso chi ha i dati di pagamento: IBAN, PayPal con importo e nota', async () => {
-    const el = await setup(true);
+    const { el } = await setup(true);
     const items = el.querySelectorAll('.settlement');
     expect(items.length).toBe(2);
     const toBruno = items[0];
@@ -97,12 +120,43 @@ describe('BalancesPage: come pagare nei rimborsi suggeriti', () => {
   });
 
   it('offline, dai dati salvati sul dispositivo: «Copia IBAN» e il link restano, «Segna come pagato» no', async () => {
-    const el = await setup(false);
+    const { el } = await setup(false);
     const toBruno = el.querySelectorAll('.settlement')[0];
     expect(toBruno.querySelector('[data-testid="payment-iban"]')?.textContent).toBe('IT60 X054 2811 1010 0000 0123 456');
     const buttons = [...toBruno.querySelectorAll<HTMLButtonElement>('button')];
     expect(buttons.find((b) => b.textContent?.includes('Segna come pagato'))?.disabled).toBe(true);
-    expect(buttons.find((b) => b.textContent?.includes('Copia IBAN'))?.disabled).toBe(false);
+    expect(buttons.find((b) => b.getAttribute('aria-label') === 'Copia IBAN di Bruno')?.disabled).toBe(false);
     expect(toBruno.querySelector('[data-testid="payment-paypal"]')).not.toBeNull();
+  });
+});
+
+describe('BalancesPage: «Segna come pagato»', () => {
+  const primary = (el: HTMLElement) =>
+    Array.from(el.querySelectorAll('.settlement')).map((s) => Array.from(s.querySelectorAll('button')).some((b) => b.classList.contains('btn--primary')));
+
+  it('in evidenza solo i rimborsi che riguardano chi usa l\'app', async () => {
+    expect(primary((await setup(true, 'b')).el)).toEqual([true, false]);
+    expect(primary((await setup(true, 'a')).el)).toEqual([true, true]);
+  });
+
+  it('manda una Idempotency-Key e, se il server non risponde bene, il rimborso resta tra quelli da inviare con la stessa', async () => {
+    const keys: string[] = [];
+    const { el, markPaid } = await setup(true, 'a', (init) => {
+      keys.push(init.params.header['Idempotency-Key']);
+      return Promise.resolve({ error: {}, response: new Response(null, { status: 503 }) });
+    });
+    await markPaid(0);
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    const queued = await TestBed.inject(OutboxStore).all();
+    expect(queued.map((i) => [i.id, i.groupId, i.sent, i.request.type])).toEqual([[keys[0], 'g1', true, 'transfer']]);
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('creato: messaggio e dati ricaricati, niente in coda', async () => {
+    const { markPaid } = await setup(true, 'a', () => Promise.resolve({ data: { id: 'e1' }, response: new Response(null, { status: 201 }) }));
+    await markPaid(1);
+    expect(TestBed.inject(GroupSession).changed).toHaveBeenCalledOnce();
+    expect(await TestBed.inject(OutboxStore).all()).toEqual([]);
   });
 });

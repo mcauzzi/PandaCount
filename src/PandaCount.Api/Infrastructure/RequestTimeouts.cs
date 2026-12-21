@@ -1,9 +1,10 @@
 namespace PandaCount.Api.Infrastructure;
 
-/// <summary>Timeout delle richieste: 30 secondi, 2 minuti per import e ripristino.</summary>
+/// <summary>Timeout delle richieste: 30 secondi, 2 minuti per quelle che lavorano su un gruppo intero (<see cref="Long"/>).</summary>
 public static class RequestTimeouts
 {
-    public const string Import = "import";
+    /// <summary>Import, annullamenti (un import annullato sono fino a 10.000 movimenti), «riporta a una data», backup e ripristino.</summary>
+    public const string Long = "long";
 
     public static IServiceCollection AddPandaCountRequestTimeouts(this IServiceCollection services) =>
         services.AddRequestTimeouts(o =>
@@ -13,6 +14,6 @@ public static class RequestTimeouts
                 Timeout = TimeSpan.FromSeconds(30),
                 TimeoutStatusCode = StatusCodes.Status504GatewayTimeout,
             };
-            o.AddPolicy(Import, TimeSpan.FromMinutes(2));
+            o.AddPolicy(Long, TimeSpan.FromMinutes(2));
         });
 }

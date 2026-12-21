@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -35,21 +36,23 @@ public sealed class RestoreService(
     /// già (altrimenti 409); con <paramref name="newIds"/> tutti gli id vengono rigenerati e le chiavi dei nomi
     /// protetti si scartano.
     /// </summary>
-    public async Task<RestoreGroupResultDto> RestoreAsync(Stream content, bool newIds, CancellationToken ct)
-    {
-        var bytes = await ReadLimitedAsync(content, ct);
+    /// <param name="content">Il file, già letto con <see cref="ReadLimitedAsync"/>.</param>
+    // Non è async di proposito: così il file e il JSON letto si possono liberare prima di scrivere in database.
+    public Task<RestoreGroupResultDto> RestoreAsync(ReadOnlyMemory<byte> content, bool newIds, CancellationToken ct) =>
+        SaveAsync(Parse(content, newIds), newIds, ct);
 
+    private static ParsedBackup Parse(ReadOnlyMemory<byte> content, bool newIds)
+    {
         JsonDocument doc;
         try
         {
-            doc = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = MaxJsonDepth });
+            doc = JsonDocument.Parse(content, new JsonDocumentOptions { MaxDepth = MaxJsonDepth });
         }
         catch (JsonException ex)
         {
             throw ApiProblemException.Validation("file", $"Il file non è un JSON valido: {ex.Message}");
         }
 
-        ParsedBackup parsed;
         using (doc)
         {
             // Con newIds ogni id del file (anche dentro gli snapshot dello storico) passa da questa mappa: nel gruppo
@@ -61,9 +64,12 @@ public sealed class RestoreService(
                 if (!remap.TryGetValue(old, out var fresh)) remap[old] = fresh = Guid.CreateVersion7();
                 return fresh;
             }
-            parsed = new BackupParser(Map, remapSnapshots: newIds).Parse(doc.RootElement);
+            return new BackupParser(Map, remapSnapshots: newIds).Parse(doc.RootElement);
         }
+    }
 
+    private async Task<RestoreGroupResultDto> SaveAsync(ParsedBackup parsed, bool newIds, CancellationToken ct)
+    {
         try
         {
             return await ApplyAsync(parsed, newIds, ct);
@@ -84,10 +90,14 @@ public sealed class RestoreService(
         }
     }
 
-    /// <summary>Legge al massimo <see cref="BackupService.MaxFileBytes"/>: oltre risponde 413 anche senza Content-Length.</summary>
-    private static async Task<byte[]> ReadLimitedAsync(Stream content, CancellationToken ct)
+    /// <summary>
+    /// Legge al massimo <see cref="BackupService.MaxFileBytes"/>: oltre risponde 413 anche senza Content-Length. Il file
+    /// resta in memoria una volta sola (il filesystem è in sola lettura): niente copie, e con la dimensione dichiarata in
+    /// <paramref name="contentLength"/> nemmeno riallocazioni.
+    /// </summary>
+    public static async Task<ReadOnlyMemory<byte>> ReadLimitedAsync(Stream content, long? contentLength, CancellationToken ct)
     {
-        using var buffer = new MemoryStream();
+        using var buffer = new MemoryStream((int)Math.Clamp(contentLength ?? 0, 0, BackupService.MaxFileBytes));
         var chunk = ArrayPool<byte>.Shared.Rent(81920);
         try
         {
@@ -95,8 +105,7 @@ public sealed class RestoreService(
             while ((read = await content.ReadAsync(chunk, ct)) > 0)
             {
                 if (buffer.Length + read > BackupService.MaxFileBytes)
-                    throw new ApiProblemException(StatusCodes.Status413PayloadTooLarge,
-                        $"File troppo grande (massimo {BackupService.MaxFileBytes / 1024 / 1024} MB).");
+                    throw TooLarge();
                 buffer.Write(chunk, 0, read);
             }
         }
@@ -104,8 +113,11 @@ public sealed class RestoreService(
         {
             ArrayPool<byte>.Shared.Return(chunk);
         }
-        return buffer.ToArray();
+        return buffer.GetBuffer().AsMemory(0, (int)buffer.Length);
     }
+
+    private static ApiProblemException TooLarge() => new(
+        StatusCodes.Status413PayloadTooLarge, $"File troppo grande (massimo {BackupService.MaxFileBytes / 1024 / 1024} MB).");
 
     private async Task<RestoreGroupResultDto> ApplyAsync(ParsedBackup b, bool newIds, CancellationToken ct)
     {
@@ -167,6 +179,7 @@ public sealed class RestoreService(
             OriginalCurrency = e.OriginalCurrency,
             OriginalTotalCents = e.OriginalTotalCents,
             ExchangeRate = e.ExchangeRate,
+            SplitMode = e.SplitMode,
             Version = e.Version,
             CreatedAt = e.CreatedAt,
             UpdatedAt = e.UpdatedAt,
@@ -177,6 +190,7 @@ public sealed class RestoreService(
                 MemberId = s.MemberId,
                 AmountCents = s.AmountCents,
                 OriginalAmountCents = s.OriginalAmountCents,
+                Weight = s.Weight,
             }).ToList(),
         }));
         await db.SaveChangesAsync(ct);
@@ -282,13 +296,15 @@ public sealed class RestoreService(
                 Array("actions", NpgsqlDbType.Text, chunk.Select(e => e.Action.ToWire()).ToArray()),
                 Array("entity_types", NpgsqlDbType.Text, chunk.Select(e => e.EntityType.ToWire()).ToArray()),
                 Array("entity_ids", NpgsqlDbType.Text, chunk.Select(e => e.EntityId).ToArray()),
-                Array("befores", NpgsqlDbType.Text, chunk.Select(e => e.Before).ToArray()),
-                Array("afters", NpgsqlDbType.Text, chunk.Select(e => e.After).ToArray()),
+                Array("befores", NpgsqlDbType.Text, chunk.Select(e => Text(e.Before)).ToArray()),
+                Array("afters", NpgsqlDbType.Text, chunk.Select(e => Text(e.After)).ToArray()),
                 Array("reverts", NpgsqlDbType.Bigint, chunk.Select(e => e.RevertsEventId is { } r ? newId[r] : (long?)null).ToArray()),
                 Array("batches", NpgsqlDbType.Uuid, chunk.Select(e => e.BatchId).ToArray()),
             ];
             await db.Database.ExecuteSqlRawAsync(sql, parameters, ct);
         }
+
+        static string? Text(byte[]? json) => json is null ? null : Encoding.UTF8.GetString(json);
 
         static NpgsqlParameter Array(string name, NpgsqlDbType type, object value) =>
             new(name, NpgsqlDbType.Array | type) { Value = value };

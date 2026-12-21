@@ -107,10 +107,12 @@ internal static class RevertSupport
                    && entry.OriginalCurrency == snapshot.OriginalCurrency
                    && entry.OriginalTotalCents == snapshot.OriginalTotalCents
                    && entry.ExchangeRate == rate
+                   && entry.SplitMode == snapshot.SplitMode
                    && (entry.DeletedAt is null) == (snapshot.DeletedAt is null)
                    && entry.Shares.Count == wanted.Count
                    && entry.Shares.All(s => wanted.TryGetValue(s.MemberId, out var w)
-                                            && w.AmountCents == s.AmountCents && w.OriginalAmountCents == s.OriginalAmountCents);
+                                            && w.AmountCents == s.AmountCents && w.OriginalAmountCents == s.OriginalAmountCents
+                                            && w.Weight == s.Weight);
         if (same) return false;
 
         entry.Date = snapshot.Date;
@@ -123,6 +125,7 @@ internal static class RevertSupport
         entry.OriginalCurrency = snapshot.OriginalCurrency;
         entry.OriginalTotalCents = snapshot.OriginalTotalCents;
         entry.ExchangeRate = rate;
+        entry.SplitMode = snapshot.SplitMode;
         entry.DeletedAt = snapshot.DeletedAt is null ? null : entry.DeletedAt ?? now;
 
         // Quote aggiornate sul posto (la chiave è entry_id + member_id), nell'ordine dello snapshot.
@@ -132,6 +135,7 @@ internal static class RevertSupport
             {
                 existing.AmountCents = share.AmountCents;
                 existing.OriginalAmountCents = share.OriginalAmountCents;
+                existing.Weight = share.Weight;
             }
             else entry.Shares.Remove(existing);
         }
@@ -143,6 +147,7 @@ internal static class RevertSupport
                 Member = members[share.MemberId],
                 AmountCents = share.AmountCents,
                 OriginalAmountCents = share.OriginalAmountCents,
+                Weight = share.Weight,
             });
         var order = snapshot.Shares.Select((s, i) => (s.MemberId, i)).ToDictionary(x => x.MemberId, x => x.i);
         entry.Shares.Sort((a, b) => order[a.MemberId].CompareTo(order[b.MemberId]));

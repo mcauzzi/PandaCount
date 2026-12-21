@@ -689,22 +689,75 @@ public class BackupTests
         Assert.True(text.Length < 20_000, $"Risposta di {text.Length} caratteri");
     }
 
+    /// <summary>Lo stesso JSON portato alla dimensione indicata con spazi in coda (ininfluenti).</summary>
+    private static byte[] Padded(string json, long size)
+    {
+        var bytes = new byte[size];
+        bytes.AsSpan().Fill((byte)' ');
+        Encoding.UTF8.GetBytes(json, bytes);
+        return bytes;
+    }
+
+    [Fact]
+    public async Task A_file_as_big_as_the_limit_is_restored_even_as_multipart()
+    {
+        await using var app = new TestApp();
+        // Il limite vale per il file: separatori e intestazioni del multipart non contano.
+        var form = new MultipartFormDataContent { { new ByteArrayContent(Padded(await TemplateAsync(), BackupService.MaxFileBytes)), "file", "backup.json" } };
+        Assert.Equal(HttpStatusCode.Created, (await app.Admin().PostAsync(RestoreUrl, form)).StatusCode);
+        // Due file, nessun file, multipart senza separatore: 400.
+        var two = new MultipartFormDataContent { { new ByteArrayContent([1]), "file", "a.json" }, { new ByteArrayContent([1]), "file", "b.json" } };
+        Assert.Equal(HttpStatusCode.BadRequest, (await app.Admin().PostAsync(RestoreUrl, two)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await app.Admin().PostAsync(RestoreUrl, new MultipartFormDataContent { { new StringContent("x"), "nome" } })).StatusCode);
+        var broken = new StringContent("niente") { Headers = { ContentType = new MediaTypeHeaderValue("multipart/form-data") } };
+        Assert.Equal(HttpStatusCode.BadRequest, (await app.Admin().PostAsync(RestoreUrl, broken)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_backup_that_could_not_be_restored_is_refused()
+    {
+        await using var app = new TestApp();
+        var g = await app.CreateGroupAsync();
+        // Storico enorme (165 MB di snapshot): ci si ferma prima ancora di caricarlo.
+        await using (var conn = new NpgsqlConnection(app.ConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = new NpgsqlCommand($"""
+                INSERT INTO audit_events (group_id, created_at, actor, action, entity_type, "after")
+                SELECT '{g.Id}', now(), 'anonimo', 'updated', 'group', jsonb_build_object('x', repeat('a', 15000000)) FROM generate_series(1, 11)
+                """, conn);
+            await cmd.ExecuteNonQueryAsync();
+        }
+        var res = await app.Admin().GetAsync($"/api/admin/groups/{g.Id}/backup");
+        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+        var problem = await ProblemAsync(res);
+        Assert.Equal(BackupProblemCodes.TooLarge, problem.GetProperty("code").GetString());
+        Assert.Contains("pg_dump", problem.GetProperty("title").GetString());
+
+        // La stima è per difetto: conta la dimensione vera del file, mentre lo si scrive.
+        var backup = JsonSerializer.Deserialize<GroupBackupDto>(await TemplateAsync(), JsonSerializerOptions.Web)!;
+        var size = BackupService.Serialize(backup).Length;
+        Assert.Equal(size, BackupService.Serialize(backup, size).Length);
+        Assert.Equal(409, Assert.Throws<ApiProblemException>(() => BackupService.Serialize(backup, size - 1)).Status);
+    }
+
     [Fact]
     public async Task Size_and_count_limits_are_enforced()
     {
         await using var app = new TestApp();
         var template = await TemplateAsync();
 
-        // Oltre 25 MB: 413 prima ancora di leggere il JSON.
-        var huge = template[..^1] + ",\"pad\":\"" + new string('x', (int)BackupService.MaxFileBytes) + "\"}";
-        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await RestoreAsync(app, huge)).StatusCode);
+        // Oltre 100 MB: 413 prima ancora di leggere il JSON.
+        var huge = Padded(template, BackupService.MaxFileBytes + 1);
+        var plain = new ByteArrayContent(huge) { Headers = { ContentType = new MediaTypeHeaderValue("application/json") } };
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await app.Admin().PostAsync(RestoreUrl, plain)).StatusCode);
         // Anche senza Content-Length (corpo a pezzi).
-        var chunked = new HttpRequestMessage(HttpMethod.Post, RestoreUrl) { Content = new StreamContent(new MemoryStream(Encoding.UTF8.GetBytes(huge))) };
+        var chunked = new HttpRequestMessage(HttpMethod.Post, RestoreUrl) { Content = new StreamContent(new MemoryStream(huge)) };
         chunked.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         chunked.Headers.TransferEncodingChunked = true;
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await app.Admin().SendAsync(chunked)).StatusCode);
         // E in multipart.
-        var form = new MultipartFormDataContent { { new ByteArrayContent(Encoding.UTF8.GetBytes(huge)), "file", "backup.json" } };
+        var form = new MultipartFormDataContent { { new ByteArrayContent(huge), "file", "backup.json" } };
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await app.Admin().PostAsync(RestoreUrl, form)).StatusCode);
 
         // Sotto il limite di dimensione ma con troppi elementi: rifiutato subito, senza validare riga per riga.

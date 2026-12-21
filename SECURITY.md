@@ -17,7 +17,11 @@ PandaCount è esposto su internet e non ha account: chi ha il link di un gruppo 
   confrontato a tempo costante.
 - Ogni query è filtrata sul gruppo ricavato dal token; un id di un altro gruppo risponde 404.
 - Rate limiting: tentativi con token sbagliato per IP (IPv6: per /64; un token valido passa sempre),
-  richieste per token, import/export. `X-Forwarded-For` è accettato solo dai proxy in `Proxy__KnownNetworks`.
+  richieste per token, import/export. Chi supera il limite non fa lavorare il database (i suoi token si cercano in
+  memoria) né riempie i log (un avviso al minuto per IP). `X-Forwarded-For` è accettato solo dai proxy in `Proxy__KnownNetworks`.
+- Le risposte sono compresse anche su HTTPS, tranne quelle con un segreto in chiaro (link di un gruppo: creazione,
+  rotazione, ripristino), per escludere attacchi come BREACH. Non ci sono cookie: un altro sito non può far partire
+  richieste autenticate dal browser della vittima.
 - L'immagine pubblicata è la stessa scansionata da Trivy: push per digest, scansione del digest,
   solo dopo i tag. Nelle pull request la pipeline non ha permessi di scrittura.
   Le eccezioni di Trivy stanno in `.trivyignore.yaml`, ognuna con motivazione e scadenza.
@@ -149,7 +153,7 @@ Solo dall'amministrazione (`Admin__Token`): `GET /api/admin/groups/{id}/backup` 
 
 - Il gruppo ripristinato ha sempre un token nuovo, generato dal server e mostrato una volta: un hash di token
   scritto nel file viene ignorato, quindi chi prepara un file non può scegliersi il link.
-- Il file è trattato come input non fidato, anche se arriva con il token di amministrazione: 25 MB al massimo
+- Il file è trattato come input non fidato, anche se arriva con il token di amministrazione: 100 MB al massimo
   (anche senza `Content-Length`), limiti sul numero di membri, movimenti, eventi, chiavi e quote, annidamento
   del JSON limitato, e ogni campo validato con le regole dell'API (lunghezze, caratteri di controllo, importi,
   somma delle quote uguale al totale, coerenza della valuta estera). Tutto o niente, in una transazione.

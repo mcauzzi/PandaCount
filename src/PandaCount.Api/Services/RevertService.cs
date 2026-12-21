@@ -126,7 +126,7 @@ public sealed class RevertService(
         if (member is null)
         {
             // Il membro è stato eliminato: si ricrea con lo stesso id.
-            await EnsureNameFreeAsync(groupId, snapshot.Name, memberId, ct);
+            await GroupRules.EnsureMemberNameFreeAsync(db, groupId, snapshot.Name, memberId, ct);
             member = RevertSupport.NewMember(groupId, snapshot, now);
             db.Members.Add(member);
             outcome.Events.Add(audit.AddFor(groupId, AuditAction.Reverted, AuditEntityType.Member, ev.EntityId,
@@ -137,7 +137,7 @@ public sealed class RevertService(
 
         if (!admin) await keys.EnsureCanManageAsync(memberId, ct);
         var before = AuditSnapshots.Of(member);
-        if (member.Name != snapshot.Name) await EnsureNameFreeAsync(groupId, snapshot.Name, memberId, ct);
+        if (member.Name != snapshot.Name) await GroupRules.EnsureMemberNameFreeAsync(db, groupId, snapshot.Name, memberId, ct);
         RevertSupport.ApplyMemberSnapshot(member, snapshot, now);
         var after = AuditSnapshots.Of(member);
         if (after == before) throw NothingToRevert("il membro è già com'era prima di questa modifica.");
@@ -269,10 +269,4 @@ public sealed class RevertService(
 
     private static ApiProblemException NothingToRevert(string why) =>
         ApiProblemException.Conflict("Non c'è nulla da annullare: " + why);
-
-    private async Task EnsureNameFreeAsync(Guid groupId, string name, Guid exceptId, CancellationToken ct)
-    {
-        if (await db.Members.IgnoreQueryFilters().AnyAsync(m => m.GroupId == groupId && m.Name == name && m.Id != exceptId, ct))
-            throw ApiProblemException.Conflict($"Esiste già un membro che si chiama \"{name}\".");
-    }
 }

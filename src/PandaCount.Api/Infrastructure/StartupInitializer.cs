@@ -1,10 +1,13 @@
+using System.Diagnostics;
+using System.Net.Sockets;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using PandaCount.Api.Data;
 
 namespace PandaCount.Api.Infrastructure;
 
 /// <summary>
-/// All'avvio: controlla la configurazione obbligatoria e applica le migrazioni.
+/// All'avvio: controlla la configurazione obbligatoria, aspetta il database e applica le migrazioni.
 /// Nessun gruppo viene creato in automatico: si creano dall'amministrazione.
 /// </summary>
 public static class StartupInitializer
@@ -29,6 +32,56 @@ public static class StartupInitializer
             throw new InvalidOperationException("Manca la stringa di connessione ConnectionStrings__PandaCount.");
     }
 
+    /// <summary>
+    /// Quanto si aspetta un database che non risponde ancora: dopo un riavvio del server app e Postgres partono insieme.
+    /// </summary>
+    public static readonly TimeSpan MaxDatabaseWait = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// Prova <paramref name="connect"/> finché il database risponde, al massimo per <paramref name="maxWait"/>, con pause
+    /// da 1 a 5 secondi. Si riprova solo se non si riesce a parlare con Postgres (<see cref="IsNotReady"/>): password
+    /// sbagliata, permessi e ogni altro errore fermano subito l'avvio.
+    /// </summary>
+    public static async Task WaitForDatabaseAsync(Func<CancellationToken, Task> connect, TimeSpan maxWait, ILogger logger, CancellationToken ct = default)
+    {
+        var elapsed = Stopwatch.StartNew();
+        for (var pause = TimeSpan.FromSeconds(1); ; pause = TimeSpan.FromSeconds(Math.Min(5, pause.TotalSeconds * 2)))
+        {
+            try
+            {
+                await connect(ct);
+                return;
+            }
+            catch (Exception ex) when (IsNotReady(ex) && elapsed.Elapsed + pause <= maxWait)
+            {
+                logger.LogWarning("Database non raggiungibile ({Reason}): riprovo tra {Seconds} secondi.", ex.Message, pause.TotalSeconds);
+                await Task.Delay(pause, ct);
+            }
+        }
+    }
+
+    /// <summary>Il server non risponde (spento, nome non ancora risolto, connessione caduta) o dice che si sta avviando.</summary>
+    public static bool IsNotReady(Exception exception) => exception switch
+    {
+        PostgresException pg => pg.SqlState == PostgresErrorCodes.CannotConnectNow,
+        SocketException or TimeoutException => true,
+        NpgsqlException { InnerException: SocketException or IOException or TimeoutException } => true,
+        _ => false,
+    };
+
+    private static async Task TryConnectAsync(string connectionString, CancellationToken ct)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        try
+        {
+            await connection.OpenAsync(ct);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InvalidCatalogName)
+        {
+            // Il server c'è, manca solo il database: lo creano le migrazioni.
+        }
+    }
+
     public static async Task MigrateAsync(IServiceProvider services, CancellationToken ct = default)
     {
         await using var scope = services.CreateAsyncScope();
@@ -38,6 +91,8 @@ public static class StartupInitializer
             scope.ServiceProvider.GetRequiredService<IConfiguration>(),
             scope.ServiceProvider.GetRequiredService<IHostEnvironment>(),
             logger);
+        var connectionString = db.Database.GetConnectionString()!;
+        await WaitForDatabaseAsync(token => TryConnectAsync(connectionString, token), MaxDatabaseWait, logger, ct);
         using (Serilog.Context.LogContext.PushProperty(Logging.StartupMigrationProperty, true))
             await db.Database.MigrateAsync(ct);
         var groups = await db.Groups.CountAsync(ct);

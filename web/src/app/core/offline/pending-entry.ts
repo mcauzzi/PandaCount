@@ -58,7 +58,10 @@ export function provisionalEntry(item: PendingData, members: readonly Named[]): 
     totalCents: total,
     originalCurrency: rate ? (r.originalCurrency ?? null) : null,
     originalTotalCents: rate ? r.totalCents : null,
-    shares: lines.filter((l) => l.amountCents > 0 || (l.originalAmountCents ?? 0) > 0).map((l) => ({ ...l, memberName: name(l.memberId) })),
+    // Come il server: con gli importi scritti a mano chi ha zero non partecipa; in parti uguali o per quote sì.
+    shares: lines
+      .filter((l) => r.splitMode !== 'exact' || l.amountCents > 0 || (l.originalAmountCents ?? 0) > 0)
+      .map((l) => ({ ...l, memberName: name(l.memberId) })),
   };
 }
 

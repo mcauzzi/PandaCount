@@ -3,6 +3,10 @@ import { computed, signal } from '@angular/core';
 import { Router, provideRouter } from '@angular/router';
 import { type Entry, GroupApi, type Member, type Schemas } from '../core/http/api';
 import { GroupSession } from '../core/group/session';
+import { Outbox } from '../core/offline/outbox';
+import type { PendingEntry } from '../core/offline/outbox-store';
+import { Confirm } from '../core/ui/ui';
+import { UnsavedChanges } from '../core/ui/unsaved';
 import { EntryFormPage } from './entry-form';
 
 // Quote «Importi» precompilate, conflitto di modifica (409 entry_conflict) e valuta estera nel form.
@@ -55,6 +59,8 @@ interface Options {
   /** Movimento da modificare (rotta movimenti/:id/modifica). */
   entry?: Entry;
   currencies?: Schemas['EntryCurrencyDto'][];
+  /** Risposta al movimento nuovo (default: creato). */
+  post?: () => Reply | Promise<Reply>;
 }
 
 async function setup(options: Options = {}) {
@@ -66,6 +72,8 @@ async function setup(options: Options = {}) {
     members: membersSig,
     activeMembers: computed(() => membersSig().filter((m) => !m.isArchived)),
     self: signal<Member | null>(null),
+    group: signal({ groupId: 'g1' }),
+    memberName: (id: string) => membersSig().find((m) => m.id === id)?.name ?? '—',
     memberId: signal<string | null>(null),
     readOnly: signal(false),
     currency: signal('EUR'),
@@ -92,7 +100,7 @@ async function setup(options: Options = {}) {
       },
       POST: (path: string, init: { body: Request }) => {
         posts.push({ path, body: init.body });
-        return Promise.resolve(ok({ id: 'nuovo' }));
+        return Promise.resolve(options.post?.() ?? ok({ id: 'nuovo' }));
       },
     },
   };
@@ -869,5 +877,81 @@ describe('Form movimento: valuta estera', () => {
       expect(puts[0].body).not.toHaveProperty('originalCurrency');
       expect(puts[0].body.totalCents).toBe(10000);
     });
+  });
+});
+
+describe('Form movimento: rimborso tra due persone diverse', () => {
+  const selects = (ui: FormDriver) => Array.from(ui.el.querySelectorAll<HTMLSelectElement>('select')).slice(-2);
+  const choose = async (ui: FormDriver, i: number, value: string) => {
+    selects(ui)[i].value = value;
+    selects(ui)[i].dispatchEvent(new Event('change'));
+    await ui.settle();
+  };
+
+  it('scegliendo in «Da» chi era in «A» i due si scambiano, e la richiesta è quella che si vede', async () => {
+    const { ui, posts } = await setup();
+    await ui.click('Rimborso');
+    await ui.setAmount('10');
+    await choose(ui, 1, B);
+    await choose(ui, 0, B);
+    expect(selects(ui).map((s) => s.value)).toEqual([B, A]);
+    expect(ui.status()).toContain('Bruno dà 10,00 € a Anna');
+    await ui.submit();
+    expect(posts[0].body).toMatchObject({ type: 'transfer', paidById: B, shares: [{ memberId: A }] });
+  });
+});
+
+describe('Form movimento: modifiche non salvate e risposte incerte', () => {
+  const askedOnLeave = async () => {
+    const leaving = TestBed.inject(UnsavedChanges).confirmLeave();
+    const asked = TestBed.inject(Confirm).pending() !== null;
+    if (asked) TestBed.inject(Confirm).close(false);
+    await leaving;
+    return asked;
+  };
+
+  it('chiede conferma solo se qualcosa è cambiato, non dopo il salvataggio', async () => {
+    const { ui } = await setup();
+    expect(await askedOnLeave()).toBe(false);
+    await ui.setDescription('Cena');
+    expect(await askedOnLeave()).toBe(true);
+    await ui.setDescription('');
+    expect(await askedOnLeave()).toBe(false);
+    await ui.setDescription('Cena');
+    await ui.setAmount('10');
+    await ui.submit();
+    expect(await askedOnLeave()).toBe(false);
+  });
+
+  it('un movimento salvato, appena aperto in modifica, non risulta cambiato', async () => {
+    const saved = entry({ totalCents: 1000, shares: [{ memberId: A, amountCents: 700 }, { memberId: B, amountCents: 300 }] });
+    const { ui } = await setup({ entry: saved });
+    expect(await askedOnLeave()).toBe(false);
+    await ui.setAmount('11');
+    expect(await askedOnLeave()).toBe(true);
+  });
+
+  it('errore del server dopo l\'invio: il movimento va in coda e si torna all\'elenco, senza riprovare a mano', async () => {
+    const { ui, posts, navigate } = await setup({ post: () => ({ error: {}, response: new Response(null, { status: 502 }) }) });
+    const add = vi.spyOn(TestBed.inject(Outbox), 'add').mockResolvedValue({} as PendingEntry);
+    await ui.setDescription('Cena');
+    await ui.setAmount('10');
+    await ui.submit();
+    expect(posts).toHaveLength(1);
+    expect(add).toHaveBeenCalledOnce();
+    expect(navigate).toHaveBeenCalledWith(['/movimenti'], { replaceUrl: true });
+  });
+
+  it('form chiuso durante l\'attesa: non si viene portati altrove; se il server rifiuta resta tra quelli da inviare', async () => {
+    let answer!: (r: Reply) => void;
+    const { ui, fixture, navigate } = await setup({ post: () => new Promise<Reply>((resolve) => (answer = resolve)) });
+    const add = vi.spyOn(TestBed.inject(Outbox), 'add').mockResolvedValue({} as PendingEntry);
+    await ui.setDescription('Cena');
+    await ui.setAmount('10');
+    await ui.submit();
+    fixture.destroy();
+    answer({ error: { title: 'Dati non validi.' }, response: new Response(null, { status: 400 }) });
+    await vi.waitFor(() => expect(add).toHaveBeenCalledOnce());
+    expect(navigate).not.toHaveBeenCalled();
   });
 });

@@ -1,3 +1,4 @@
+using PandaCount.Api.Infrastructure;
 using PandaCount.Api.Services;
 using PandaCount.Shared;
 
@@ -28,7 +29,8 @@ public static class AuditEndpoints
                              "se l'evento non è annullabile (gruppo, link, chiavi, import senza batchId) o se lo stato di prima non è più " +
                              "applicabile (membri che non esistono più, nome occupato). 403 per i membri con il nome protetto.")
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithRequestTimeout(RequestTimeouts.Long);
     }
 
     /// <summary>Storico e annullamenti dall'amministrazione (gruppo <c>/api/admin/groups</c>).</summary>
@@ -48,7 +50,8 @@ public static class AuditEndpoints
             .WithSummary("Annulla una modifica come POST /api/audit/{eventId}/revert, con attore admin: senza i vincoli dei nomi protetti, anche in un gruppo archiviato, e in più per rinomina, valuta e archiviazione del gruppo.")
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .WithRequestTimeout(RequestTimeouts.Long);
 
         g.MapPost("/{id:guid}/revert-to", (Guid id, RevertToRequest req, RevertToDateService s, CancellationToken ct) =>
                 s.AdminRevertToAsync(id, req, ct))
@@ -61,6 +64,7 @@ public static class AuditEndpoints
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .WithRequestTimeout(RequestTimeouts.Long);
     }
 }

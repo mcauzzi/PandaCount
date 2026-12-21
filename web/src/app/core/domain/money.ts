@@ -6,14 +6,19 @@ export const MAX_AMOUNT_CENTS = 100_000_000_000;
 
 const formatters = new Map<string, Intl.NumberFormat>();
 
+/** Migliaia sempre separate: l'italiano di Unicode le unisce sotto 10.000 («1234,50»). */
+const DIGITS = { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: true } as const;
+/** Segno meno tipografico (U+2212), largo come il più. */
+const MINUS = '\u2212';
+
 function formatter(currency: string): Intl.NumberFormat {
   let f = formatters.get(currency);
   if (!f) {
     try {
-      f = new Intl.NumberFormat('it-IT', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      f = new Intl.NumberFormat('it-IT', { style: 'currency', currency, ...DIGITS });
     } catch {
       // Valuta sconosciuta al browser: si mostra il codice ISO.
-      f = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      f = new Intl.NumberFormat('it-IT', DIGITS);
     }
     formatters.set(currency, f);
   }
@@ -31,13 +36,13 @@ export function centsToDecimalString(cents: number): string {
 }
 
 /**
- * Formato it-IT con valuta ("1234,50 €", "-0,07 €"). Intl.NumberFormat riceve una stringa decimale
+ * Formato it-IT con valuta ("1.234,50 €", "−0,07 €"), solo da leggere: esportazioni e campi non passano da qui. Intl.NumberFormat riceve una stringa decimale
  * esatta, quindi non c'è nessuna conversione in virgola mobile.
  */
 export function formatCents(cents: number, currency = 'EUR'): string {
   const f = formatter(currency);
   // format(string) accetta decimali esatti (Intl.NumberFormat v3); il cast serve solo per i tipi.
-  const text = f.format(centsToDecimalString(cents) as unknown as number);
+  const text = f.format(centsToDecimalString(cents) as unknown as number).replace('-', MINUS);
   return f.resolvedOptions().style === 'currency' ? text : `${text} ${currency}`;
 }
 
@@ -62,7 +67,7 @@ export function parseAmount(input: string): AmountParse {
   let s = input.replace(/[\s\u00a0\u202f\u20ac]/g, '');
   if (s.startsWith('+')) s = s.slice(1);
   if (!/\d/.test(s)) return invalid($localize`:@@domain.amount.noDigits:Scrivi un importo in cifre, es. 12,50.`);
-  if (s.startsWith('-')) return invalid($localize`:@@domain.amount.negative:L'importo non può essere negativo.`);
+  if (s.startsWith('-') || s.startsWith(MINUS)) return invalid($localize`:@@domain.amount.negative:L'importo non può essere negativo.`);
   if (!/^[\d.,]+$/.test(s)) return invalid($localize`:@@domain.amount.invalidChars:Usa solo cifre, la virgola per i decimali e il punto per le migliaia.`);
 
   let units: string;

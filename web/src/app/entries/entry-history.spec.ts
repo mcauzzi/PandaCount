@@ -51,7 +51,7 @@ function setup(options: { readOnly?: boolean; offline?: boolean; saved?: boolean
   fixture.componentRef.setInput('saved', options.saved ?? false);
   fixture.detectChanges();
   const el = fixture.nativeElement as HTMLElement;
-  const buttons = () => Array.from(el.querySelectorAll<HTMLButtonElement>('.event-actions button'));
+  const buttons = () => Array.from(el.querySelectorAll<HTMLButtonElement>('.event-row > .icon-btn'));
   return { fixture, el, buttons, posts, changed: () => changed, confirm: TestBed.inject(Confirm), toasts: TestBed.inject(Toasts) };
 }
 
@@ -64,7 +64,10 @@ describe('EntryHistory', () => {
     const { el, buttons } = setup();
     const lines = Array.from(el.querySelectorAll('.event__line')).map((l) => l.textContent?.replace(/\s+/g, ' ').trim());
     expect(lines).toEqual(['Bruno ha modificato la spesa «Cena»', 'Anna ha aggiunto la spesa «Cena»']);
-    expect(buttons().map((b) => b.textContent?.trim())).toEqual(["Torna a com'era prima", "Torna a com'era prima"]);
+    // Solo l'icona: il testo è nell'etichetta, con la modifica a cui si riferisce.
+    const labels = buttons().map((b) => b.getAttribute('aria-label'));
+    expect(labels[0]).toMatch(/^Torna a com'era prima: Bruno ha modificato la spesa, /);
+    expect(labels[1]).toMatch(/^Torna a com'era prima: Anna ha aggiunto la spesa, /);
     expect(buttons().every((b) => !b.disabled)).toBe(true);
   });
 

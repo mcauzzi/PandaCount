@@ -28,7 +28,7 @@ interface Target {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [EventItem, Icon],
   template: `
-    <button type="button" class="btn btn--small btn--ghost admin-history__toggle" [attr.aria-expanded]="open()" [disabled]="busy()" (click)="toggle()" i18n="@@admin.history.toggle">
+    <button type="button" class="btn btn--small btn--ghost" [attr.aria-expanded]="open()" [disabled]="busy()" (click)="toggle()" i18n="@@admin.history.toggle">
       <app-icon name="clock" /> Storico
     </button>
     @if (open()) {
@@ -91,7 +91,7 @@ interface Target {
             <span class="field__label" i18n="@@admin.history.filter.entity">Mostra</span>
             <select class="input" [value]="entityType()" (change)="setEntityType(value($event))">
               @for (t of entityTypes; track t.value) {
-                <option [value]="t.value">{{ t.label }}</option>
+                <option [value]="t.value" [selected]="t.value === entityType()">{{ t.label }}</option>
               }
             </select>
           </label>
@@ -99,7 +99,7 @@ interface Target {
             <span class="field__label" i18n="@@admin.history.filter.action">Azione</span>
             <select class="input" [value]="action()" (change)="setAction(value($event))">
               @for (a of actions; track a.value) {
-                <option [value]="a.value">{{ a.label }}</option>
+                <option [value]="a.value" [selected]="a.value === action()">{{ a.label }}</option>
               }
             </select>
           </label>

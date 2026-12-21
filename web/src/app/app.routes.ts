@@ -2,6 +2,7 @@ import { inject } from '@angular/core';
 import { type CanActivateChildFn, type CanActivateFn, Router, type Routes } from '@angular/router';
 import { DeviceGroups } from './core/group/device-groups';
 import { GroupSession } from './core/group/session';
+import { keepUnsaved } from './core/ui/unsaved';
 
 /** "/" : con un gruppo salvato si va ai movimenti, altrimenti la pagina di benvenuto. */
 const homeRedirect: CanActivateFn = () => {
@@ -59,8 +60,9 @@ export const routes: Routes = [
     canActivate: [requireGroup],
     canActivateChild: [requireWho],
     loadComponent: () => import('./pages/shell').then((m) => m.GroupShell),
+    // `focused`: pagina da finire o da lasciare con «Annulla», senza la barra di navigazione in basso.
     children: [
-      { path: 'chi-sei', title: () => $localize`:@@app.title.who:Chi sei? · PandaCount`, loadComponent: () => import('./pages/who').then((m) => m.WhoPage) },
+      { path: 'chi-sei', data: { focused: true }, title: () => $localize`:@@app.title.who:Chi sei? · PandaCount`, loadComponent: () => import('./pages/who').then((m) => m.WhoPage) },
       {
         path: 'movimenti',
         title: () => $localize`:@@app.title.entries:Movimenti · PandaCount`,
@@ -69,11 +71,15 @@ export const routes: Routes = [
       {
         path: 'movimenti/nuovo',
         title: () => $localize`:@@app.title.newEntry:Nuovo movimento · PandaCount`,
+        canDeactivate: [keepUnsaved],
+        data: { focused: true },
         loadComponent: () => import('./entries/entry-form').then((m) => m.EntryFormPage),
       },
       {
         path: 'movimenti/da-inviare/:pendingId',
         title: () => $localize`:@@app.title.pendingEntry:Movimento da inviare · PandaCount`,
+        canDeactivate: [keepUnsaved],
+        data: { focused: true },
         loadComponent: () => import('./entries/entry-form').then((m) => m.EntryFormPage),
       },
       {
@@ -84,11 +90,13 @@ export const routes: Routes = [
       {
         path: 'movimenti/:id/modifica',
         title: () => $localize`:@@app.title.editEntry:Modifica movimento · PandaCount`,
+        canDeactivate: [keepUnsaved],
+        data: { focused: true },
         loadComponent: () => import('./entries/entry-form').then((m) => m.EntryFormPage),
       },
       { path: 'saldi', title: () => $localize`:@@app.title.balances:Saldi · PandaCount`, loadComponent: () => import('./balances/balances').then((m) => m.BalancesPage) },
       { path: 'statistiche', title: () => $localize`:@@app.title.stats:Statistiche · PandaCount`, loadComponent: () => import('./stats/stats').then((m) => m.StatsPage) },
-      { path: 'membri', title: () => $localize`:@@app.title.members:Membri · PandaCount`, loadComponent: () => import('./balances/members').then((m) => m.MembersPage) },
+      { path: 'membri', canDeactivate: [keepUnsaved], title: () => $localize`:@@app.title.members:Membri · PandaCount`, loadComponent: () => import('./balances/members').then((m) => m.MembersPage) },
       { path: 'attivita', title: () => $localize`:@@app.title.activity:Attività · PandaCount`, loadComponent: () => import('./activity/activity').then((m) => m.ActivityPage) },
       { path: 'importa', title: () => $localize`:@@app.title.import:Importa · PandaCount`, loadComponent: () => import('./activity/import').then((m) => m.ImportPage) },
       { path: 'gruppo', title: () => $localize`:@@app.title.group:Gruppo · PandaCount`, loadComponent: () => import('./group/group').then((m) => m.GroupPage) },

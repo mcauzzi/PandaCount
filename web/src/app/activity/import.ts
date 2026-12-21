@@ -80,6 +80,16 @@ interface Analysis {
           @if (p.newMembers.length) {
             <p><strong i18n="@@activity.import.newMembers">Membri nuovi ({{ p.newMembers.length }}):</strong> {{ p.newMembers.join(', ') }}</p>
           }
+          @if (renamed(p).length) {
+            <div>
+              <strong i18n="@@activity.import.renamed.title">Membri che adesso hanno un altro nome:</strong>
+              <ul class="errors">
+                @for (r of renamed(p); track r.fileName) {
+                  <li i18n="@@activity.import.renamed.item">«{{ r.fileName }}» nel file è {{ r.memberName }}</li>
+                }
+              </ul>
+            </div>
+          }
           @if (p.errors.length) {
             <p i18n="@@activity.import.errors.intro">Nessun movimento è stato importato. Correggi queste righe:</p>
             <ul class="errors">
@@ -132,6 +142,11 @@ export class ImportPage {
     if (p.imported) return $localize`:@@activity.import.preview.done:Importazione completata`;
     if (p.errors.length) return $localize`:@@activity.import.preview.errors:Ci sono errori`;
     return $localize`:@@activity.import.preview.title:Anteprima`;
+  }
+
+  /** Nomi del file che vanno a un membro rinominato dopo (se cambiano solo le maiuscole non serve dirlo). */
+  protected renamed(p: ImportResult) {
+    return (p.matchedMembers ?? []).filter((m) => m.renamed);
   }
 
   /** Testo del pulsante che conferma l'importazione. */

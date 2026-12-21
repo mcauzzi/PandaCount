@@ -504,7 +504,7 @@ export interface paths {
         };
         /**
          * Scarica il backup completo di un gruppo: membri, movimenti (anche eliminati), storico e hash delle chiavi dei nomi protetti.
-         * @description Il file non contiene il token del gruppo né il suo hash, e nemmeno le chiavi dei link personali. Contiene però tutti i dati del gruppo: va custodito come il database.
+         * @description Il file non contiene il token del gruppo né il suo hash, e nemmeno le chiavi dei link personali. Contiene però tutti i dati del gruppo: va custodito come il database. 409 con code backup_too_large se il file supererebbe i limiti del ripristino (100 MB, 100.000 movimenti, 500.000 eventi): in quel caso serve pg_dump.
          */
         get: operations["AdminBackupGroup"];
         put?: never;
@@ -526,7 +526,7 @@ export interface paths {
         put?: never;
         /**
          * Ripristina un backup come gruppo NUOVO, con un link nuovo (il token in chiaro compare solo in questa risposta).
-         * @description Corpo: il file di backup come application/json, oppure multipart/form-data con un solo file nel campo 'file' (massimo 25 MB). Mantiene gli id del backup se nell'istanza non esistono già; se il gruppo esiste risponde 409 (code backup_group_exists; backup_ids_in_use se esistono già membri, movimenti o chiavi). Con newIds=true rigenera tutti gli id, rimappando i riferimenti e lo storico: in quel caso le chiavi dei nomi protetti si scartano. Tutto o niente: con un solo errore non si ripristina nulla (400 con l'elenco).
+         * @description Corpo: il file di backup come application/json, oppure multipart/form-data con un solo file nel campo 'file' (massimo 100 MB). Mantiene gli id del backup se nell'istanza non esistono già; se il gruppo esiste risponde 409 (code backup_group_exists; backup_ids_in_use se esistono già membri, movimenti o chiavi). Con newIds=true rigenera tutti gli id, rimappando i riferimenti e lo storico: in quel caso le chiavi dei nomi protetti si scartano. Tutto o niente: con un solo errore non si ripristina nulla (400 con l'elenco).
          */
         post: operations["AdminRestoreGroup"];
         delete?: never;
@@ -687,6 +687,7 @@ export interface components {
             /** Format: date-time */
             deletedAt: null | string;
             shares: components["schemas"]["BackupShareDto"][];
+            splitMode?: null | components["schemas"]["SplitMode"];
         };
         BackupGroupDto: {
             /** Format: uuid */
@@ -727,6 +728,8 @@ export interface components {
             amountCents: number;
             /** Format: int64 */
             originalAmountCents: null | number;
+            /** Format: int32 */
+            weight?: null | number;
         };
         BalanceDto: {
             /** Format: uuid */
@@ -809,6 +812,7 @@ export interface components {
             originalTotalCents?: null | number;
             /** Format: double */
             exchangeRate?: null | number;
+            splitMode?: null | components["schemas"]["SplitMode"];
         };
         EntryRequest: {
             /** Format: date */
@@ -836,6 +840,8 @@ export interface components {
             amountCents: number;
             /** Format: int64 */
             originalAmountCents?: null | number;
+            /** Format: int32 */
+            weight?: null | number;
         };
         /** @enum {unknown} */
         EntryType: "expense" | "transfer" | "income";
@@ -873,6 +879,13 @@ export interface components {
                 [key: string]: string[];
             };
         };
+        ImportMatchedMemberDto: {
+            fileName: string;
+            /** Format: uuid */
+            memberId: string;
+            memberName: string;
+            renamed: boolean;
+        };
         ImportResultDto: {
             dryRun: boolean;
             imported: boolean;
@@ -886,6 +899,7 @@ export interface components {
             errors: components["schemas"]["ImportRowError"][];
             /** Format: int32 */
             skippedDeleted: number;
+            matchedMembers?: null | components["schemas"]["ImportMatchedMemberDto"][];
         };
         ImportRowError: {
             /** Format: int32 */
@@ -3715,6 +3729,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

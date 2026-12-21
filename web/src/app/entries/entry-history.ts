@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { type AuditEvent, GroupApi, unwrap } from '../core/http/api';
 import { Connectivity } from '../core/http/connectivity';
+import type { EventView } from '../core/audit/audit';
+import { formatDateTime } from '../core/domain/format';
 import { describeHistoryEvent, isRevertable, revertPrompt } from '../core/audit/revert';
 import { GroupSession } from '../core/group/session';
 import { Confirm, Toasts } from '../core/ui/ui';
@@ -24,20 +26,21 @@ import { Icon } from '../shared/icon';
       <ol class="events">
         @for (r of rows(); track r.view.id) {
           <li>
-            <app-event-item [event]="r.view" [linkEntries]="false" />
-            @if (r.revertable && !session.readOnly()) {
-              <div class="event-actions">
+            <div class="event-row">
+              <app-event-item [event]="r.view" [linkEntries]="false" />
+              @if (r.revertable && !session.readOnly()) {
                 <button
                   type="button"
-                  class="btn btn--small btn--ghost"
+                  class="icon-btn"
+                  [title]="revertTitle"
+                  [attr.aria-label]="revertLabel(r.view)"
                   [disabled]="busy() || offline() || saved()"
                   (click)="revert(r.event)"
-                  i18n="@@entries.history.revert"
                 >
-                  <app-icon name="restore" /> Torna a com'era prima
+                  <app-icon name="restore" />
                 </button>
-              </div>
-            }
+              }
+            </div>
           </li>
         }
       </ol>
@@ -65,6 +68,12 @@ export class EntryHistory {
       .map((event) => ({ event, view: describeHistoryEvent(event, this.session.currency()), revertable: isRevertable(event) }))
       .reverse(),
   );
+
+  protected readonly revertTitle = $localize`:@@entries.history.revert:Torna a com'era prima`;
+
+  protected revertLabel(e: EventView): string {
+    return $localize`:Riporta il movimento a prima di questa modifica@@entries.history.revert.ariaLabel:Torna a com'era prima: ${e.actor}:actor: ${e.summary}:summary:, ${formatDateTime(e.createdAt)}:when:`;
+  }
 
   protected async revert(ev: AuditEvent): Promise<void> {
     if (!(await this.confirm.ask(revertPrompt(ev)))) return;

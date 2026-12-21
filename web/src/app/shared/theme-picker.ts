@@ -1,19 +1,19 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { type ThemeChoice, ThemeService } from '../core/ui/theme';
 import { Icon, type IconName } from './icon';
+import { Radio } from './radio';
 
 @Component({
   selector: 'app-theme-picker',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon],
+  imports: [Icon, Radio],
   template: `
     <div class="segmented" role="radiogroup" aria-label="Tema" i18n-aria-label="@@shared.theme.ariaLabel">
       @for (o of options; track o.value) {
         <button
           type="button"
-          role="radio"
           class="segmented__item"
-          [attr.aria-checked]="theme.choice() === o.value"
+          [appRadio]="theme.choice() === o.value"
           (click)="theme.set(o.value)"
         >
           <app-icon [name]="o.icon" />

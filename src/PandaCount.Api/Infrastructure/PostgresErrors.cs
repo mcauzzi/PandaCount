@@ -18,4 +18,12 @@ public static class PostgresErrors
     public static bool IsUniqueViolation(Exception exception) =>
         exception is DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } }
         || exception is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
+
+    /// <summary>
+    /// Violazione di una chiave esterna: la riga citata è stata eliminata nel frattempo (es. un movimento nuovo di un
+    /// membro appena eliminato), o quella da eliminare è appena stata citata.
+    /// </summary>
+    public static bool IsForeignKeyViolation(Exception exception) =>
+        exception is DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation } }
+        || exception is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation };
 }

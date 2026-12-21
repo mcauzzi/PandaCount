@@ -82,12 +82,12 @@ public sealed class RevertToDateService(
 
         // Un nome tenuto da un membro che non cambia non si può riprendere: quel membro si salta.
         var restoreIds = toRestore.Select(r => r.Id).ToHashSet();
-        var fixedNames = members.Values.Where(m => !restoreIds.Contains(m.Id)).Select(m => m.Name).ToHashSet(StringComparer.Ordinal);
+        var fixedNames = members.Values.Where(m => !restoreIds.Contains(m.Id)).Select(m => m.Name).ToHashSet(MemberNames.Comparer);
         var originals = new Dictionary<Guid, MemberSnapshot>();
         var restorable = new List<(Guid Id, MemberSnapshot Snapshot, AuditEvent First)>();
         foreach (var r in toRestore)
         {
-            if (fixedNames.Contains(r.Snapshot.Name))
+            if (members.GetValueOrDefault(r.Id)?.Name != r.Snapshot.Name && fixedNames.Contains(r.Snapshot.Name))
             {
                 outcome.Skip(AuditEntityType.Member, r.Id.ToString(), r.Snapshot.Name,
                     "Il nome è ora usato da un altro membro: resta com'è.");

@@ -14,16 +14,12 @@ app-entry-history {
   margin-block-start: var(--space-4);
 }
 
-app-admin-history {
-  display: block;
-}
-
-.admin-history__toggle {
-  margin-block-start: var(--space-2);
-}
-
 .admin-history {
-  margin-block-start: var(--space-3);
+  /* Aperto sotto tutta la riga dei pulsanti. */
+  order: 1;
+  flex: 1 1 100%;
+  min-inline-size: 0;
+  margin-block-start: var(--space-1);
   padding-block-start: var(--space-3);
   border-block-start: 1px solid var(--color-border);
 }

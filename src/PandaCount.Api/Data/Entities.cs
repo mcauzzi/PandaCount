@@ -112,6 +112,12 @@ public class Entry
     public decimal? ExchangeRate { get; set; }
 
     /// <summary>
+    /// Modalità di divisione scelta da chi ha inserito il movimento, in database come stringa (equal, weights, exact);
+    /// null se non si conosce. Fanno fede sempre gli importi delle quote: serve solo a riaprire il movimento com'era.
+    /// </summary>
+    public SplitMode? SplitMode { get; set; }
+
+    /// <summary>
     /// Versione: parte da 1 e cresce di 1 a ogni modifica, eliminazione o ripristino. È il token di concorrenza:
     /// l'UPDATE vale solo se in database c'è ancora la versione letta.
     /// </summary>
@@ -167,6 +173,9 @@ public class EntryShare
 
     /// <summary>Quota nella valuta originale: solo per i movimenti in valuta estera.</summary>
     public long? OriginalAmountCents { get; set; }
+
+    /// <summary>Peso della quota: solo con la divisione <see cref="SplitMode.Weights"/>.</summary>
+    public int? Weight { get; set; }
 }
 
 /// <summary>

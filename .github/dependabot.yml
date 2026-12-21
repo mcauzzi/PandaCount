@@ -40,6 +40,10 @@ updates:
     ignore:
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
+      # Vitest 5.1.2 non legge i Blob di jsdom 31.3.0 nel corpo delle Request: i test di import e backup falliscono.
+      # Solo questa versione: le successive arrivano come sempre.
+      - dependency-name: jsdom
+        versions: ["31.3.0"]
     groups:
       angular:
         patterns: ["@angular/*", "@angular-devkit/*", "angular-eslint", "@angular-eslint/*", "typescript"]

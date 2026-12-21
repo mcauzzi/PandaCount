@@ -3,6 +3,7 @@ import {
   type EntryDraft,
   buildEntryRequest,
   currencyErrorOf,
+  draftFingerprint,
   entryRemainder,
   fillFromEntry,
   foreignCurrencyOf,
@@ -254,5 +255,61 @@ describe('fillFromEntry', () => {
       'EUR',
     );
     expect(f).toMatchObject({ amountText: '10,00', currencyText: 'USD', rateText: '0,9225', state: { a: on('10,00') } });
+  });
+});
+
+describe('rimborso a sé stessi', () => {
+  it('non si può salvare, né come rimborso semplice né con l\'elenco delle quote', () => {
+    const message = 'Chi dà e chi riceve devono essere due persone diverse.';
+    expect(buildEntryRequest(draft({ type: 'transfer', transferTo: 'a' }))).toBe(message);
+    expect(buildEntryRequest(draft({ type: 'transfer', state: { a: on(), b: off, c: off } }))).toBe(message);
+    expect(entryRemainder(draft({ type: 'transfer', transferTo: 'a' }), 'EUR').tone).toBe('warn');
+    expect(buildEntryRequest(draft({ type: 'transfer', transferTo: 'b' }))).toMatchObject({ paidById: 'a', shares: [{ memberId: 'b' }] });
+  });
+});
+
+describe('modalità di divisione salvata', () => {
+  const saved = (over: Partial<Entry>, shares: [string, number, number | null][]) =>
+    ({
+      type: 'expense',
+      description: 'Cena',
+      date: '2026-12-01',
+      category: null,
+      paidById: 'a',
+      totalCents: shares.reduce((sum, [, cents]) => sum + cents, 0),
+      shares: shares.map(([memberId, amountCents, weight]) => ({ memberId, memberName: memberId, amountCents, weight })),
+      ...over,
+    }) as Entry;
+  const fill = (e: Entry) => fillFromEntry(e, [anna, bruno, carla], 'EUR');
+
+  it('per quote: si riapre per quote con i pesi, e salvando si rimandano gli stessi', () => {
+    const f = fill(saved({ splitMode: 'weights' }, [['a', 600, 3], ['b', 400, 2]]));
+    expect(f.mode).toBe('weights');
+    expect(f.state['a']).toMatchObject({ on: true, weight: 3 });
+    expect(f.state['b']).toMatchObject({ on: true, weight: 2 });
+    expect(f.state['c'].on).toBe(false);
+    expect(f.manualShares).toBe(false);
+  });
+
+  it('per quote uguali resta per quote; importi uguali scritti a mano restano importi', () => {
+    expect(fill(saved({ splitMode: 'weights' }, [['a', 500, 1], ['b', 500, 1]])).mode).toBe('weights');
+    const exact = fill(saved({ splitMode: 'exact' }, [['a', 500, null], ['b', 500, null]]));
+    expect([exact.mode, exact.manualShares]).toEqual(['exact', true]);
+  });
+
+  it('modalità non salvata (movimenti di prima): si ricava dalle quote; pesi mancanti: importi', () => {
+    expect(fill(saved({ splitMode: null }, [['a', 500, null], ['b', 500, null]])).mode).toBe('equal');
+    expect(fill(saved({}, [['a', 700, null], ['b', 300, null]])).mode).toBe('exact');
+    expect(fill(saved({ splitMode: 'weights' }, [['a', 700, null], ['b', 300, 1]])).mode).toBe('exact');
+  });
+});
+
+describe('draftFingerprint', () => {
+  it('cambia con quello che si scrive, non con i membri del gruppo o le quote di un\'altra modalità', () => {
+    const base = draftFingerprint(draft());
+    expect(draftFingerprint(draft({ description: 'Cene' }))).not.toBe(base);
+    expect(draftFingerprint(draft({ state: { a: on(), b: on(), c: off } }))).not.toBe(base);
+    expect(draftFingerprint(draft({ members: [anna, bruno, carla, { id: 'd', name: 'Dora' }] }))).toBe(base);
+    expect(draftFingerprint(draft({ state: { a: on('5,00', 2), b: on(), c: on() } }))).toBe(base);
   });
 });

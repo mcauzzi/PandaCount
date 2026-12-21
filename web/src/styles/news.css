@@ -98,18 +98,6 @@
   color: var(--color-primary-contrast);
 }
 
-/* Su schermi stretti il segno sta su una riga sua, così «pagato da...» non sparisce; su desktop è in linea. */
-.entry__meta app-news-tag {
-  display: block;
-  line-height: 1.6;
-}
-
-@media (min-width: 52rem) {
-  .entry__meta app-news-tag {
-    display: inline;
-  }
-}
-
 /* Riga di un movimento che riguarda il membro scelto: filo a sinistra, oltre al testo «ti riguarda». */
 .entry:has(.news-tag--mine) {
   box-shadow: inset 3px 0 0 var(--color-primary);

@@ -5,6 +5,7 @@ import { defineConfig, devices } from '@playwright/test';
 // E2E_BASE_URL: indirizzo dell'API; E2E_ADMIN_TOKEN: il suo Admin__Token.
 // Chromium preinstallato (ambienti senza `playwright install`): si usa se c'è.
 const localChromium = '/opt/pw-browsers/chromium';
+const launchOptions = existsSync(localChromium) ? { executablePath: localChromium } : {};
 
 export default defineConfig({
   testDir: 'e2e',
@@ -28,8 +29,14 @@ export default defineConfig({
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
-        launchOptions: existsSync(localChromium) ? { executablePath: localChromium } : {},
+        launchOptions,
       },
+    },
+    {
+      // Schermo di un telefono (Chromium, tocco): solo il percorso principale, form ed elenco, per non allungare la CI.
+      name: 'mobile',
+      testMatch: ['**/main.e2e.ts', '**/form-list.e2e.ts'],
+      use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 }, launchOptions },
     },
   ],
 });

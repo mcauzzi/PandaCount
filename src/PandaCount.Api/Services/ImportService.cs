@@ -42,7 +42,12 @@ public sealed class ImportService(
         string PaidBy,
         long TotalCents,
         IReadOnlyList<(string Name, long Cents)> Shares,
-        OriginalAmounts? Original = null);
+        OriginalAmounts? Original = null,
+        string? File = null)
+    {
+        /// <summary>I nomi nelle quote, comprese quelle originali.</summary>
+        public IEnumerable<string> ShareNames => Shares.Select(s => s.Name).Union(Original?.Shares.Keys ?? [], StringComparer.Ordinal);
+    }
 
     /// <summary>Dati della valuta originale di una riga (solo negli export di PandaCount).</summary>
     private sealed record OriginalAmounts(string Currency, long TotalCents, decimal Rate, IReadOnlyDictionary<string, long> Shares);
@@ -95,7 +100,7 @@ public sealed class ImportService(
                     var rowErrors = new List<string>();
                     var parsed = ParseRow(index, el, rowErrors);
                     if (parsed is null) errors.AddRange(rowErrors.Select(m => new ImportRowError(index, m, file.Name)));
-                    else rows.Add(parsed);
+                    else rows.Add(parsed with { File = file.Name });
                 }
             }
         }
@@ -117,26 +122,32 @@ public sealed class ImportService(
 
         // Membri e duplicati si leggono DOPO il lock, così vedono quello che ha salvato un import concorrente.
         var existingMembers = await db.Members.Where(m => m.GroupId == group.GroupId).ToListAsync(ct);
-        var byName = existingMembers.ToDictionary(m => m.Name, StringComparer.Ordinal);
         // Un movimento in valuta estera non può avere come valuta originale quella del gruppo di destinazione.
         var groupCurrency = await db.Groups.AsNoTracking().Where(g => g.Id == group.GroupId).Select(g => g.Currency).FirstAsync(ct);
         var sameCurrency = rows.Where(r => r.Original?.Currency == groupCurrency)
-            .Select(r => new ImportRowError(r.Row, $"La valuta originale ({groupCurrency}) è la valuta di questo gruppo."))
+            .Select(r => new ImportRowError(r.Row, $"La valuta originale ({groupCurrency}) è la valuta di questo gruppo.", r.File))
             .ToList();
         if (sameCurrency.Count > 0) return Failed(dryRun, totalRows, sameCurrency);
 
-        var newMemberNames = rows
-            .SelectMany(r => r.Shares.Select(s => s.Name).Concat(r.Original?.Shares.Keys ?? []).Prepend(r.PaidBy))
-            .Where(n => !byName.ContainsKey(n))
-            .Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal)
-            .ToList();
+        var (byName, matched) = await MatchMembersAsync(rows.SelectMany(r => r.ShareNames.Prepend(r.PaidBy)).Distinct(StringComparer.Ordinal).ToList(), existingMembers, ct);
+        var existingIds = existingMembers.Select(m => m.Id).ToHashSet();
+        var newMembers = byName.Values.Where(m => !existingIds.Contains(m.Id)).DistinctBy(m => m.Id).OrderBy(m => m.Name, StringComparer.Ordinal).ToList();
+        var newMemberNames = newMembers.Select(m => m.Name).ToList();
         if (newMemberNames.Count > Limits.MaxNewMembersPerImport)
             return Failed(dryRun, totalRows, [new ImportRowError(0,
                 $"L'importazione creerebbe {newMemberNames.Count} membri nuovi (massimo {Limits.MaxNewMembersPerImport}).")]);
 
+        // Due nomi del file possono essere lo stesso membro (es. «Anna» e «anna»), ma non nello stesso movimento.
+        var sameMember = rows
+            .Select(r => (Row: r, Same: r.ShareNames.GroupBy(n => byName[n].Id).FirstOrDefault(g => g.Count() > 1)))
+            .Where(x => x.Same is not null)
+            .Select(x => new ImportRowError(x.Row.Row, $"Nelle quote {string.Join(" e ", x.Same!)} sono lo stesso membro.", x.Row.File))
+            .ToList();
+        if (sameMember.Count > 0) return Failed(dryRun, totalRows, sameMember);
+
         // Duplicati: conteggio per chiave (data, tipo, descrizione, pagante, totale, quote), così un file
         // che contiene davvero due movimenti identici viene importato correttamente e rilanciarlo li salta entrambi.
+        // I membri si confrontano per id: un membro rinominato dopo il primo import resta lo stesso.
         var existing = await db.Entries.AsNoTracking()
             .Where(e => e.GroupId == group.GroupId && e.DeletedAt == null)
             .Select(e => new
@@ -144,15 +155,15 @@ public sealed class ImportService(
                 e.Date,
                 e.Type,
                 e.Description,
-                PaidBy = e.PaidBy!.Name,
+                e.PaidById,
                 e.TotalCents,
-                Shares = e.Shares.Select(s => new { s.Member!.Name, s.AmountCents }).ToList(),
+                Shares = e.Shares.Select(s => new { s.MemberId, s.AmountCents }).ToList(),
             })
             .ToListAsync(ct);
         var available = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var e in existing)
         {
-            var key = Key(e.Date, e.Type, e.Description, e.PaidBy, e.TotalCents, e.Shares.Select(s => (s.Name, s.AmountCents)));
+            var key = Key(e.Date, e.Type, e.Description, e.PaidById, e.TotalCents, e.Shares.Select(s => (s.MemberId, s.AmountCents)));
             available[key] = available.GetValueOrDefault(key) + 1;
         }
 
@@ -161,7 +172,7 @@ public sealed class ImportService(
         foreach (var r in rows)
         {
             ct.ThrowIfCancellationRequested();
-            var key = Key(r.Date, r.Type, r.Description, r.PaidBy, r.TotalCents, r.Shares);
+            var key = Key(r.Date, r.Type, r.Description, byName[r.PaidBy].Id, r.TotalCents, r.Shares.Select(s => (byName[s.Name].Id, s.Cents)));
             if (available.GetValueOrDefault(key) > 0)
             {
                 available[key]--;
@@ -171,15 +182,13 @@ public sealed class ImportService(
         }
 
         if (dryRun)
-            return new ImportResultDto(true, false, totalRows, toImport.Count, duplicates, newMemberNames, [], skippedDeleted);
+            return new ImportResultDto(true, false, totalRows, toImport.Count, duplicates, newMemberNames, [], skippedDeleted, matched);
 
         // Lo stesso batchId su tutti gli eventi di questo import: serve ad annullarlo per intero.
         var batchId = Guid.CreateVersion7();
-        foreach (var name in newMemberNames)
+        foreach (var m in newMembers)
         {
-            var m = members.NewMember(name);
             db.Members.Add(m);
-            byName[name] = m;
             audit.Add(AuditAction.Created, AuditEntityType.Member, m.Id.ToString(), null, AuditSnapshots.Of(m), batchId: batchId);
         }
 
@@ -239,13 +248,74 @@ public sealed class ImportService(
 
         await db.SaveChangesAsync(ct);
         await tx!.CommitAsync(ct);
-        return new ImportResultDto(false, true, totalRows, toImport.Count, duplicates, newMemberNames, [], skippedDeleted);
+        return new ImportResultDto(false, true, totalRows, toImport.Count, duplicates, newMemberNames, [], skippedDeleted, matched);
+    }
+
+    /// <summary>
+    /// Il membro di ogni nome del file: quello che si chiama così; altrimenti quello che si chiama così a meno delle
+    /// maiuscole; altrimenti l'unico che <em>si chiamava</em> così, secondo lo storico (rinominato dopo un import, altrimenti
+    /// reimportare lo stesso file duplicherebbe tutto); altrimenti un membro nuovo, non ancora aggiunto al database.
+    /// </summary>
+    private async Task<(Dictionary<string, Member> ByName, IReadOnlyList<ImportMatchedMemberDto> Matched)> MatchMembersAsync(
+        IReadOnlyList<string> names, List<Member> existing, CancellationToken ct)
+    {
+        var byName = new Dictionary<string, Member>(StringComparer.Ordinal);
+        var exact = existing.ToDictionary(m => m.Name, StringComparer.Ordinal);
+        // Nei gruppi con nomi uguali a meno delle maiuscole (vecchi dati) vale il membro più vecchio.
+        var similar = existing.OrderBy(m => m.CreatedAt).ThenBy(m => m.Id)
+            .GroupBy(m => MemberNames.Normalize(m.Name), MemberNames.Comparer).ToDictionary(g => g.Key, g => g.First(), MemberNames.Comparer);
+        foreach (var name in names)
+            if ((exact.GetValueOrDefault(name) ?? similar.GetValueOrDefault(name)) is { } member) byName[name] = member;
+
+        var matched = byName.Where(p => p.Key != MemberNames.Normalize(p.Value.Name)).Select(p => Match(p.Key, p.Value, renamed: false)).ToList();
+        var unknown = names.Where(n => !byName.ContainsKey(n)).GroupBy(n => n, MemberNames.Comparer).ToList();
+        if (unknown.Count > 0)
+        {
+            // Chi è già nel file con il nome attuale non può essere anche quello con il nome vecchio: sono due persone.
+            var candidates = await PreviousNamesAsync(existing.Except(byName.Values).ToList(), ct);
+            var renamed = unknown.Where(g => candidates.GetValueOrDefault(g.Key) is { Count: 1 })
+                .ToLookup(g => candidates[g.Key].Single());
+            foreach (var group in renamed.Where(r => r.Count() == 1)) // due nomi vecchi dello stesso membro: ambiguo
+                foreach (var name in group.Single())
+                {
+                    byName[name] = group.Key;
+                    matched.Add(Match(name, group.Key, renamed: true));
+                }
+            foreach (var spellings in unknown.Where(g => !byName.ContainsKey(g.Key)))
+            {
+                var member = members.NewMember(spellings.Key);
+                foreach (var name in spellings) byName[name] = member;
+            }
+        }
+        return (byName, matched.OrderBy(m => m.FileName, StringComparer.Ordinal).ToList());
+
+        static ImportMatchedMemberDto Match(string name, Member m, bool renamed) => new(name, m.Id, m.Name, renamed);
+    }
+
+    /// <summary>I nomi che i membri indicati hanno avuto, dagli eventi dello storico, con i membri che li hanno avuti.</summary>
+    private async Task<Dictionary<string, HashSet<Member>>> PreviousNamesAsync(List<Member> of, CancellationToken ct)
+    {
+        var byId = of.ToDictionary(m => m.Id.ToString());
+        var ids = byId.Keys.ToList();
+        var events = await db.AuditEvents.AsNoTracking()
+            .Where(a => a.GroupId == group.GroupId && a.EntityType == AuditEntityType.Member && a.EntityId != null && ids.Contains(a.EntityId))
+            .Select(a => new { EntityId = a.EntityId!, a.Before, a.After })
+            .ToListAsync(ct);
+        var result = new Dictionary<string, HashSet<Member>>(MemberNames.Comparer);
+        foreach (var e in events)
+            foreach (var snapshot in new[] { AuditSnapshots.ParseMember(e.Before), AuditSnapshots.ParseMember(e.After) })
+            {
+                if (snapshot is null || snapshot.Id.ToString() != e.EntityId) continue; // es. gli eventi delle chiavi
+                if (!result.TryGetValue(snapshot.Name, out var members)) result[snapshot.Name] = members = [];
+                members.Add(byId[e.EntityId]);
+            }
+        return result;
     }
 
     private static ImportResultDto Failed(bool dryRun, int rows, IReadOnlyList<ImportRowError> errors) =>
         new(dryRun, false, rows, 0, 0, [], errors, 0);
 
-    private static string Key(DateOnly date, EntryType type, string description, string paidBy, long total, IEnumerable<(string Name, long Cents)> shares) =>
+    private static string Key(DateOnly date, EntryType type, string description, Guid paidBy, long total, IEnumerable<(Guid Member, long Cents)> shares) =>
         JsonSerializer.Serialize(new object[]
         {
             date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
@@ -253,7 +323,7 @@ public sealed class ImportService(
             description,
             paidBy,
             total,
-            shares.Where(s => s.Cents != 0).OrderBy(s => s.Name, StringComparer.Ordinal).Select(s => new object[] { s.Name, s.Cents }).ToArray(),
+            shares.Where(s => s.Cents != 0).OrderBy(s => s.Member).Select(s => new object[] { s.Member, s.Cents }).ToArray(),
         });
 
     /// <summary>Righe con <c>"deleted": true</c> (export di PandaCount con includeDeleted=true): si saltano.</summary>
@@ -304,7 +374,7 @@ public sealed class ImportService(
         else if (category.Length > MaxCategoryLength) errors.Add($"Categoria più lunga di {MaxCategoryLength} caratteri.");
         else if (!Limits.IsCleanText(category)) errors.Add("La categoria contiene caratteri non ammessi.");
 
-        var paidBy = GetString(el, "paid_by")?.Trim();
+        var paidBy = Name(GetString(el, "paid_by"));
         if (string.IsNullOrEmpty(paidBy)) errors.Add("Pagante mancante.");
         else if (paidBy.Length > MemberService.MaxNameLength) errors.Add("Nome del pagante troppo lungo.");
         else if (!Limits.IsCleanText(paidBy)) errors.Add("Il nome del pagante contiene caratteri non ammessi.");
@@ -333,7 +403,7 @@ public sealed class ImportService(
                     errors.Add($"Troppe quote: al massimo {Limits.MaxSharesPerEntry} per movimento.");
                     break;
                 }
-                var name = p.Name.Trim();
+                var name = Name(p.Name)!;
                 if (name.Length == 0 || name.Length > MemberService.MaxNameLength || !Limits.IsCleanText(name))
                     errors.Add($"Nome non valido nelle quote: \"{Clip(name)}\".");
                 else if (p.Value.ValueKind != JsonValueKind.Number || !p.Value.TryGetDecimal(out var dec))
@@ -413,7 +483,7 @@ public sealed class ImportService(
                     errors.Add($"Troppe quote originali: al massimo {Limits.MaxSharesPerEntry} per movimento.");
                     break;
                 }
-                var name = p.Name.Trim();
+                var name = Name(p.Name)!;
                 if (name.Length == 0 || name.Length > MemberService.MaxNameLength || !Limits.IsCleanText(name))
                     errors.Add($"Nome non valido nelle quote originali: \"{Clip(name)}\".");
                 else if (p.Value.ValueKind != JsonValueKind.Number || !p.Value.TryGetDecimal(out var dec)
@@ -435,6 +505,9 @@ public sealed class ImportService(
             errors.Add($"{name} ha una quota ma non una quota originale.");
         return errors.Count > 0 ? null : new OriginalAmounts(currency!, originalTotal, Money.NormalizeRate(rate), originalShares);
     }
+
+    /// <summary>Un nome normalizzato come quelli dei membri; se il testo non è valido resta com'è, e lo rifiuta chi lo legge.</summary>
+    private static string? Name(string? name) => name is not null && Limits.IsCleanText(name.Trim()) ? MemberNames.Normalize(name) : name;
 
     private static string? GetString(JsonElement el, string name) =>
         el.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

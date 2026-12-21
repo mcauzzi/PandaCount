@@ -13,6 +13,7 @@ import { type SeenMarker, countNews, isAfter, unseenEvents } from '../core/audit
 import { Confirm, offlineHintText, Toasts, inputValue } from '../core/ui/ui';
 import { EventItem } from '../shared/event-item';
 import { Icon } from '../shared/icon';
+import { Radio } from '../shared/radio';
 
 const PAGE_SIZE = 50;
 type Filter = AuditFilters['entityType'];
@@ -33,7 +34,7 @@ interface Row {
 @Component({
   selector: 'app-activity',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EventItem, Icon],
+  imports: [EventItem, Icon, Radio],
   template: `
     <div class="page__head">
       <h1 class="page__title" i18n="@@activity.title">Attività</h1>
@@ -42,7 +43,7 @@ interface Row {
 
     <div class="chips" role="radiogroup" aria-label="Mostra" i18n-aria-label="@@activity.filter.entity.ariaLabel">
       @for (f of filters; track f.value) {
-        <button type="button" role="radio" class="chip" [attr.aria-checked]="filter() === f.value" (click)="filter.set(f.value)">{{ f.label }}</button>
+        <button type="button" class="chip" [appRadio]="filter() === f.value" (click)="filter.set(f.value)">{{ f.label }}</button>
       }
     </div>
 
@@ -68,7 +69,7 @@ interface Row {
           <span class="field__label" i18n="@@activity.filters.action">Azione</span>
           <select class="input" [value]="action()" (change)="setAction(value($event))">
             @for (a of actions; track a.value) {
-              <option [value]="a.value">{{ a.label }}</option>
+              <option [value]="a.value" [selected]="a.value === action()">{{ a.label }}</option>
             }
           </select>
         </label>
@@ -77,7 +78,7 @@ interface Row {
           <select class="input" [value]="actorMemberId()" (change)="actorMemberId.set(value($event))">
             <option value="" i18n="@@activity.filters.anyone">Chiunque</option>
             @for (m of session.members(); track m.id) {
-              <option [value]="m.id">{{ m.name }}</option>
+              <option [value]="m.id" [selected]="m.id === actorMemberId()">{{ m.name }}</option>
             }
           </select>
         </label>
@@ -114,21 +115,21 @@ interface Row {
           @if (i === seenFrom()) {
             <p class="events__seen" i18n="Divisore tra le novità e gli eventi già visti@@activity.news.seen">Già visti</p>
           }
-          <app-event-item [event]="r.event" [fresh]="r.fresh" />
-          @if (r.revert && !session.readOnly()) {
-            <div class="event-actions">
+          <div class="event-row">
+            <app-event-item [event]="r.event" [fresh]="r.fresh" />
+            @if (r.revert && !session.readOnly()) {
               <button
                 type="button"
-                class="btn btn--small btn--ghost"
+                class="icon-btn"
+                [title]="revertTitle"
                 [attr.aria-label]="revertLabel(r.event.actor, r.event.summary, r.event.subject)"
                 [disabled]="busy() || offline() || saved()"
                 (click)="revert(r.revert)"
-                i18n="@@activity.revert"
               >
-                <app-icon name="restore" /> Annulla
+                <app-icon name="restore" />
               </button>
-            </div>
-          }
+            }
+          </div>
           @if (r.collapsed; as list) {
             <details class="collapsed">
               <summary i18n="@@activity.collapsed.show">{list.length, plural, =1 {Mostra il movimento} other {Mostra i {{ list.length }} movimenti}}</summary>
@@ -177,6 +178,7 @@ export class ActivityPage {
     return $localize`:Azione da annullare (chi, che cosa, oggetto)@@activity.revert.ariaLabel:Annulla: ${actor}:actor: ${summary}:summary: ${subject}:subject:`;
   }
 
+  protected readonly revertTitle = $localize`:@@activity.revert:Annulla`;
   protected readonly offlineHint = offlineHintText();
   protected readonly actions = actionFilters();
   private readonly store = inject(OfflineStore);
@@ -198,6 +200,7 @@ export class ActivityPage {
     from: this.from(),
     to: this.to(),
   }));
+  private filteredGroup = '';
   protected readonly busy = signal(false);
   private readonly events = signal<AuditEvent[]>([]);
   private readonly total = signal(0);
@@ -260,9 +263,18 @@ export class ActivityPage {
 
   constructor() {
     effect(() => {
+      const groupId = this.session.group()?.groupId ?? '';
+      // I filtri valgono per un gruppo solo: «Fatta da» è un suo membro.
+      untracked(() => {
+        if (this.filteredGroup && this.filteredGroup !== groupId) {
+          this.filter.set('');
+          this.resetFilters();
+          this.filtersOpen.set(false);
+        }
+        this.filteredGroup = groupId;
+      });
       this.query();
       this.session.version();
-      this.session.group();
       untracked(() => void this.load(true));
     });
     // Aprire Attività segna come visto tutto, ma le novità restano evidenziate finché si resta nella pagina.

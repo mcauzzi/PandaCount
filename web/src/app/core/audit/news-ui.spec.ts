@@ -143,7 +143,7 @@ describe('novità nella pagina Attività', () => {
     const session = {
       group: signal({ groupId: 'g1' }),
       memberId: signal(ANNA),
-      members: signal([]),
+      members: signal([{ id: ANNA, name: 'Anna' }, { id: 'b', name: 'Bruno' }]),
       currency: signal('EUR'),
       readOnly: signal(false),
       version: signal(0),
@@ -164,7 +164,7 @@ describe('novità nella pagina Attività', () => {
       fixture.detectChanges();
       expect((fixture.nativeElement as HTMLElement).querySelectorAll('.events > li')).toHaveLength(5);
     });
-    return { el: fixture.nativeElement as HTMLElement, news };
+    return { el: fixture.nativeElement as HTMLElement, news, fixture, session };
   }
 
   it('segna «Nuovo» gli eventi degli altri dopo l\'ultima visita, con «Già visti» prima dei vecchi; poi segna tutto come visto', async () => {
@@ -185,5 +185,29 @@ describe('novità nella pagina Attività', () => {
     expect(el.querySelector('.events__seen')).toBeNull();
     expect(el.querySelector('.news-note')).toBeNull();
     expect(news.seen.length).toBeGreaterThan(0);
+  });
+
+  it('riaprendo i filtri le scelte mostrano il filtro attivo; cambiando gruppo i filtri si azzerano', async () => {
+    const { el, fixture, session } = await setup(null);
+    const toggle = async () => {
+      el.querySelector<HTMLButtonElement>('[aria-controls="filtri-attivita"]')!.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+    };
+    const actor = () => el.querySelectorAll<HTMLSelectElement>('#filtri-attivita select')[1];
+    await toggle();
+    actor().value = 'b';
+    actor().dispatchEvent(new Event('change'));
+    await toggle();
+    expect(el.querySelector('#filtri-attivita')).toBeNull();
+    await toggle();
+    expect(actor().value).toBe('b');
+
+    session.group.set({ groupId: 'g2' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelector('#filtri-attivita')).toBeNull();
+    expect(el.querySelector('.toolbar .badge')).toBeNull();
   });
 });

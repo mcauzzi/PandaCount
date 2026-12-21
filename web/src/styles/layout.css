@@ -31,7 +31,8 @@
   border-radius: var(--radius-pill);
   background: none;
   font-weight: var(--font-weight-bold);
-  font-size: var(--font-size-lg);
+  line-height: var(--line-height-tight);
+  text-align: start;
 }
 
 .group-switch:hover {
@@ -39,33 +40,33 @@
 }
 
 .group-switch__name {
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
+/* Sul telefono solo l'avatar, con il lucchetto sull'angolo: il nome è nell'aria-label. */
 .who-chip {
+  position: relative;
   display: inline-flex;
+  flex: none;
   align-items: center;
+  justify-content: center;
   gap: var(--space-2);
   margin-inline-start: auto;
+  min-inline-size: var(--tap-size);
   min-block-size: var(--tap-size);
-  max-inline-size: 45%;
-  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1);
   border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  border: var(--border-width) solid var(--color-border);
   color: var(--color-text);
   text-decoration: none;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
 }
 
-.who-chip > .icon {
-  margin-inline-start: var(--space-2);
-}
-
 .who-chip__name {
+  display: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -123,8 +124,18 @@
   display: block;
   max-inline-size: calc(var(--content-width) + 2 * var(--space-4));
   margin-inline: auto;
-  padding: var(--space-4) var(--space-4) calc(var(--tabbar-height) + 6rem + env(safe-area-inset-bottom));
+  padding: var(--space-4) var(--space-4) calc(var(--tabbar-height) + var(--space-6) + env(safe-area-inset-bottom));
   outline: none;
+}
+
+/* Posto anche per il pulsante flottante, che non copra l'ultimo movimento. */
+.page:where(:has(.fab)) {
+  padding-block-end: calc(var(--tabbar-height) + 6rem + env(safe-area-inset-bottom));
+}
+
+/* Il form ha già la sua barra in fondo. */
+.page:has(.form__footer) {
+  padding-block-end: 0;
 }
 
 .page__head {
@@ -145,6 +156,21 @@
 
 .page__head--row .page__title {
   margin: 0;
+}
+
+/* Movimenti: sul telefono il titolo lo dice già la barra in basso, resta per i lettori di schermo. */
+@media (max-width: 51.99rem) {
+  .page__head--wide {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .page__head--wide > .btn {
+    display: none;
+  }
 }
 
 .back {
@@ -214,7 +240,7 @@
 .admin__head {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .admin__head .page__title {
@@ -248,7 +274,6 @@
 .hero .logo {
   inline-size: 5.5rem;
   block-size: 5.5rem;
-  filter: drop-shadow(0 6px 12px var(--color-shadow));
 }
 
 .hero__title {
@@ -262,8 +287,13 @@
 
 /* Desktop: navigazione in alto, niente barra in basso */
 @media (min-width: 52rem) {
+  .topbar__inner {
+    max-inline-size: var(--content-width-wide);
+  }
+
   .topnav {
     display: flex;
+    flex: none;
     gap: var(--space-1);
     margin-inline: auto;
   }
@@ -289,8 +319,21 @@
     background: var(--color-primary-soft);
   }
 
+  .group-switch {
+    font-size: var(--font-size-lg);
+  }
+
   .who-chip {
+    flex: 0 1 auto;
+    max-inline-size: 14rem;
     margin-inline-start: 0;
+    padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1);
+    border: var(--border-width) solid var(--color-border);
+    background: var(--color-surface);
+  }
+
+  .who-chip__name {
+    display: block;
   }
 
   .tabbar {
@@ -302,7 +345,7 @@
   }
 
   .fab {
-    inset-block-end: var(--space-6);
+    display: none;
   }
 
   .toasts {

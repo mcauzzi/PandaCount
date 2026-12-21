@@ -31,7 +31,6 @@ describe('PaymentOptions', () => {
     expect(group.getAttribute('aria-label')).toBe('Come pagare Bruno');
     expect(el.querySelector('[data-testid="payment-iban"]')?.textContent).toBe('IT60 X054 2811 1010 0000 0123 456');
     const button = el.querySelector('button')!;
-    expect(button.textContent?.trim()).toBe('Copia IBAN');
     expect(button.getAttribute('aria-label')).toBe('Copia IBAN di Bruno');
     const link = el.querySelector<HTMLAnchorElement>('[data-testid="payment-paypal"]')!;
     expect(link.getAttribute('href')).toBe('https://paypal.me/bruno82/12.30EUR');

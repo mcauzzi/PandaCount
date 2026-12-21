@@ -33,14 +33,15 @@ public static class Mapping
             e.PaidById,
             NameOf(e.PaidById, e.PaidBy),
             e.TotalCents,
-            e.Shares.Select(s => new EntryShareDto(s.MemberId, NameOf(s.MemberId, s.Member), s.AmountCents, s.OriginalAmountCents)).ToList(),
+            e.Shares.Select(s => new EntryShareDto(s.MemberId, NameOf(s.MemberId, s.Member), s.AmountCents, s.OriginalAmountCents, s.Weight)).ToList(),
             e.CreatedAt,
             e.UpdatedAt,
             e.DeletedAt,
             e.Version,
             e.OriginalCurrency,
             e.OriginalTotalCents,
-            Money.NormalizeRate(e.ExchangeRate));
+            Money.NormalizeRate(e.ExchangeRate),
+            e.SplitMode);
     }
 
     /// <summary>Evento dello storico, con gli snapshot come JSON generico.</summary>

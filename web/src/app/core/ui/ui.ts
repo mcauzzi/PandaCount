@@ -42,6 +42,8 @@ export interface ConfirmRequest {
   title: string;
   message?: string;
   confirmLabel: string;
+  /** Testo del pulsante che non fa nulla (default «Annulla»). */
+  cancelLabel?: string;
   danger?: boolean;
   /** Testo da riscrivere esattamente per abilitare la conferma (es. nome del gruppo). */
   requireText?: string;

@@ -24,7 +24,7 @@ public static class ImportExportEndpoints
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .WithMetadata(new RequestSizeLimitAttribute(ImportService.MaxFileBytes))
-            .WithRequestTimeout(RequestTimeouts.Import)
+            .WithRequestTimeout(RequestTimeouts.Long)
             .DisableAntiforgery();
 
         g.MapGet("/export/entries.json", async ([AsParameters] EntryFilter filter, ExportService s, ILogger<ExportService> log, TimeProvider time, CancellationToken ct) =>

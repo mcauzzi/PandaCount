@@ -16,7 +16,7 @@
 
 .statistics__tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  grid-template-columns: 1fr 1fr;
   gap: var(--space-3);
   margin-block-end: var(--space-3);
 }
@@ -48,6 +48,15 @@
   font-size: var(--font-size-3xl);
   line-height: var(--line-height-tight);
   letter-spacing: var(--letter-spacing-tight);
+}
+
+/* Con le entrate i riquadri sono quattro: due per riga, nessuno da solo. */
+.statistics__tiles--even > .statistics__tile--main {
+  grid-column: auto;
+}
+
+.statistics__tiles--even > .statistics__tile--main dd {
+  font-size: var(--font-size-xl);
 }
 
 .statistics__amount {
@@ -143,14 +152,32 @@
   transition: width var(--duration) var(--easing);
 }
 
-.statistics__bar--paid,
-.statistics__swatch--paid {
-  background: var(--color-info);
+/* Per membro: barra = ha pagato, tacca = la sua parte (nessun secondo colore da distinguere). */
+.statistics__track--pair {
+  position: relative;
+  overflow: visible;
 }
 
-.statistics__bar--share,
-.statistics__swatch--share {
-  background: var(--color-warning);
+.statistics__mark {
+  position: absolute;
+  inset-block: -3px;
+  inline-size: 3px;
+  margin-inline-start: -1.5px;
+  border-radius: var(--radius-xs);
+  background: var(--color-text);
+  box-shadow: 0 0 0 2px var(--color-surface);
+}
+
+.statistics__swatch--paid {
+  background: var(--color-primary);
+}
+
+.statistics__legend .statistics__swatch--share {
+  inline-size: 3px;
+  block-size: 1em;
+  margin-inline-end: var(--space-2);
+  background: var(--color-text);
+  vertical-align: -0.15em;
 }
 
 .statistics__legend {
@@ -189,16 +216,19 @@
   font-weight: var(--font-weight-medium);
 }
 
-.statistics__measure {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  column-gap: var(--space-3);
-  row-gap: var(--space-1);
-  align-items: baseline;
+.statistics__pair {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
 }
 
-.statistics__measure > .statistics__track {
-  grid-column: 1 / -1;
+.statistics__pair > div:last-child {
+  text-align: end;
+}
+
+.statistics__pair dt {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
 }
 
 /* Andamento per mese: una colonna per mese, la più alta è il mese con più spese. */
@@ -295,7 +325,7 @@
     background: CanvasText;
   }
 
-  .statistics__bar--share {
+  .statistics__mark {
     background: Highlight;
   }
 }

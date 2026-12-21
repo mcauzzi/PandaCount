@@ -7,8 +7,9 @@ import { Outbox } from '../core/offline/outbox';
 import type { PendingEntry } from '../core/offline/outbox-store';
 import { type ProvisionalEntry, pendingBalanceDelta, pendingImpact, provisionalEntry } from '../core/offline/pending-entry';
 import { Confirm, Toasts } from '../core/ui/ui';
-import { Icon, type IconName } from '../shared/icon';
+import { Icon } from '../shared/icon';
 import { DayPipe, MoneyPipe } from '../shared/pipes';
+import { entryLook } from './category-look';
 
 /**
  * Movimenti scritti senza rete e non ancora arrivati al server, in cima all'elenco dei movimenti: «In attesa
@@ -32,13 +33,12 @@ import { DayPipe, MoneyPipe } from '../shared/pipes';
           @for (r of rows(); track r.item.id) {
             <li class="pending__item" [class.pending__item--failed]="r.item.status === 'failed'">
               <a class="entry" [routerLink]="['/movimenti/da-inviare', r.item.id]" [attr.aria-label]="openLabel(r.entry)">
-                <span [class]="'entry__icon entry__icon--' + r.entry.type">
-                  <app-icon [name]="typeIcon(r.entry)" />
-                </span>
+                @let look = entryLook(r.entry);
+                <span [class]="look.css"><app-icon [name]="look.icon" /></span>
                 <span class="entry__body">
                   <span class="entry__title">{{ r.entry.description }}</span>
                   <span class="entry__meta">
-                    {{ subtitle(r.entry) }} · {{ r.entry.date | day: 'short' }} ·
+                    {{ subtitle(r.entry) }} · {{ r.entry.date | day: 'short' }}
                     @if (r.item.status === 'failed') {
                       <span class="badge badge--danger" i18n="@@entries.pending.failed">non inviato</span>
                     } @else {
@@ -80,6 +80,7 @@ export class PendingEntries {
   protected readonly outbox = inject(Outbox);
   private readonly confirm = inject(Confirm);
   private readonly toasts = inject(Toasts);
+  protected readonly entryLook = entryLook;
 
   protected readonly rows = computed(() => {
     const members = this.session.members();
@@ -97,10 +98,6 @@ export class PendingEntries {
     const amount = (delta > 0 ? '+' : '') + formatCents(delta, this.session.currency());
     return base + ' ' + $localize`:@@entries.pending.delta:Quando arriveranno il tuo saldo cambierà di ${amount}:amount:.`;
   });
-
-  protected typeIcon(e: ProvisionalEntry): IconName {
-    return e.type === 'transfer' ? 'transfer' : e.type === 'income' ? 'income' : 'receipt';
-  }
 
   protected subtitle(e: ProvisionalEntry): string {
     if (e.type === 'transfer') return `${e.paidByName} → ${e.shares.map((s) => s.memberName).join(', ')}`;

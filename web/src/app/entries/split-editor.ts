@@ -3,6 +3,7 @@ import { centsToInput, formatCents, parseCents } from '../core/domain/money';
 import { type SplitMember, type SplitMode, previewSplit, serverOrder } from '../core/domain/split';
 import { inputChecked, inputValue } from '../core/ui/ui';
 import { Avatar } from '../shared/avatar';
+import { Radio } from '../shared/radio';
 import { type ParticipantsState, splitPreviewOf } from './entry-request';
 
 const MAX_WEIGHT = 1_000_000;
@@ -82,14 +83,14 @@ export class SplitDraft {
 @Component({
   selector: 'app-split-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Avatar],
+  imports: [Avatar, Radio],
   host: { class: 'contents' },
   template: `
     <fieldset class="split">
       <legend class="split__legend">{{ legend() }}</legend>
       <div class="segmented segmented--full" role="radiogroup" aria-label="Modalità di divisione" i18n-aria-label="@@entries.split.mode.ariaLabel">
         @for (m of modes; track m.value) {
-          <button type="button" role="radio" class="segmented__item" [attr.aria-checked]="split().mode() === m.value" (click)="split().setMode(m.value)">
+          <button type="button" class="segmented__item" [appRadio]="split().mode() === m.value" (click)="split().setMode(m.value)">
             {{ m.label }}
           </button>
         }

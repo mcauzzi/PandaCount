@@ -1,9 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { type ActivatedRouteSnapshot, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Connectivity } from '../core/http/connectivity';
 import { DeviceGroups } from '../core/group/device-groups';
 import { OfflineSync } from '../core/offline/offline-sync';
 import { GroupSession } from '../core/group/session';
+import { UnsavedChanges } from '../core/ui/unsaved';
 import { Avatar } from '../shared/avatar';
 import { Icon, type IconName } from '../shared/icon';
 import { Logo } from '../shared/logo';
@@ -17,6 +19,7 @@ import { DateTimePipe } from '../shared/pipes';
   selector: 'app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, Avatar, Logo, DateTimePipe, OutboxStatus, NewsBadge],
+  host: { '[class.is-focused]': 'focused()' },
   template: `
     <a class="skip-link" href="#contenuto" i18n="@@shell.skipLink">Vai al contenuto</a>
     <header class="topbar">
@@ -108,17 +111,19 @@ import { DateTimePipe } from '../shared/pipes';
       <router-outlet />
     </main>
 
-    <nav class="tabbar" aria-label="Sezioni" i18n-aria-label="@@shell.nav.ariaLabel">
-      @for (n of nav; track n.path) {
-        <a class="tabbar__link" [routerLink]="n.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.aria-label]="newsLabel(n.path, n.label)">
-          <app-icon [name]="n.icon" />
-          <span>{{ n.label }}</span>
-          @if (n.path === '/attivita') {
-            <app-news-badge />
-          }
-        </a>
-      }
-    </nav>
+    @if (!focused()) {
+      <nav class="tabbar" aria-label="Sezioni" i18n-aria-label="@@shell.nav.ariaLabel">
+        @for (n of nav; track n.path) {
+          <a class="tabbar__link" [routerLink]="n.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.aria-label]="newsLabel(n.path, n.label)">
+            <app-icon [name]="n.icon" />
+            <span>{{ n.label }}</span>
+            @if (n.path === '/attivita') {
+              <app-news-badge />
+            }
+          </a>
+        }
+      </nav>
+    }
   `,
 })
 export class GroupShell {
@@ -154,10 +159,44 @@ export class GroupShell {
     return path === '/attivita' ? newsLinkLabel(label, this.news.count(), this.news.partial()) : null;
   }
 
-  protected switchTo(groupId: string): void {
-    if (groupId === this.session.group()?.groupId) return;
+  /** Pagina con `data.focused` (form, «Chi sei?»): niente barra in basso, si esce con il suo «Annulla». */
+  protected readonly focused = signal(false);
+  private readonly unsaved = inject(UnsavedChanges);
+  private path = '';
+
+  constructor() {
+    this.router.events.pipe(takeUntilDestroyed()).subscribe((e) => {
+      if (!(e instanceof NavigationEnd)) return;
+      this.focused.set(isFocused(this.router.routerState.snapshot.root));
+      const path = e.urlAfterRedirects.split(/[?#]/)[0];
+      const moved = this.path !== '' && this.path !== path;
+      this.path = path;
+      if (moved) setTimeout(focusPage);
+    });
+  }
+
+  protected async switchTo(groupId: string): Promise<void> {
+    if (groupId === this.session.group()?.groupId || !(await this.unsaved.confirmLeave())) return;
     const target = this.devices.groups().find((g) => g.groupId === groupId);
     this.session.switchTo(groupId);
     void this.router.navigateByUrl(target?.invalid ? '/link-non-valido' : target?.whoChosen ? '/movimenti' : '/chi-sei');
   }
+}
+
+function isFocused(root: ActivatedRouteSnapshot): boolean {
+  let route = root;
+  while (route.firstChild) route = route.firstChild;
+  return route.data['focused'] === true;
+}
+
+/**
+ * Dopo un cambio di pagina il focus va al titolo (o al contenuto, se il titolo non c'è ancora): da tastiera e
+ * con un lettore di schermo si riparte da lì e non dal pulsante della pagina di prima, che non esiste più.
+ */
+function focusPage(): void {
+  const main = document.getElementById('contenuto');
+  if (!main || main.contains(document.activeElement)) return;
+  const target = main.querySelector<HTMLElement>('h1') ?? main;
+  target.tabIndex = -1;
+  target.focus({ preventScroll: true });
 }

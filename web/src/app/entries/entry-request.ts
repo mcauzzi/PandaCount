@@ -95,10 +95,12 @@ export function buildEntryRequest(d: EntryDraft, opts: { keptCategory?: string |
   };
   if (d.transferTo !== null) {
     if (!d.transferTo) return $localize`:@@entries.request.noRecipient:Scegli a chi vanno i soldi.`;
+    if (d.transferTo === d.paidById) return selfTransferMessage();
     return transferRequest(base, d.transferTo);
   }
   const st = d.state;
   const included = d.members.filter((m) => st[m.id]?.on);
+  if (d.type === 'transfer' && included.length === 1 && included[0].id === d.paidById) return selfTransferMessage();
   if (!included.length) return $localize`:@@entries.request.noParticipants:Scegli almeno una persona.`;
   switch (d.mode) {
     case 'equal':
@@ -112,6 +114,27 @@ export function buildEntryRequest(d: EntryDraft, opts: { keptCategory?: string |
       return { ...base, splitMode: 'exact', shares: shares.map((s) => ({ memberId: s.memberId, amountCents: s.amountCents ?? 0 })) };
     }
   }
+}
+
+function selfTransferMessage(): string {
+  return $localize`:@@entries.request.selfTransfer:Chi dà e chi riceve devono essere due persone diverse.`;
+}
+
+/**
+ * Quello che l'utente ha scritto, in una stringa da confrontare per sapere se è cambiato qualcosa. Conta solo
+ * quello che finirebbe nella richiesta: non i membri del gruppo (si aggiornano da soli) né le quote delle
+ * modalità non scelte.
+ */
+export function draftFingerprint(d: EntryDraft): string {
+  const shares =
+    d.transferTo !== null
+      ? d.transferTo
+      : Object.entries(d.state)
+          .filter(([, p]) => p.on)
+          .map(([id, p]) => [id, d.mode === 'exact' ? p.amount : d.mode === 'weights' ? p.weight : 0])
+          .sort(([a], [b]) => (a < b ? -1 : 1));
+  const mode = d.transferTo !== null ? null : d.mode;
+  return JSON.stringify([d.type, d.description, d.amountText, d.date, d.category, d.paidById, mode, shares, d.currencyText, d.rateText]);
 }
 
 export interface Remainder {
@@ -128,7 +151,7 @@ export function entryRemainder(d: EntryDraft, currency: string): Remainder {
   if (d.transferTo !== null) {
     const to = d.members.find((m) => m.id === d.transferTo);
     const from = d.members.find((m) => m.id === d.paidById);
-    return to && from
+    return to && from && to !== from
       ? { main: $localize`:@@entries.request.remainder.transfer:${from.name}:from: dà ${formatCents(total, cur)}:amount: a ${to.name}:to:`, sub: '', tone: 'ok' }
       : { main: $localize`:@@entries.request.remainder.noRecipient:Scegli a chi vanno i soldi`, sub: '', tone: 'warn' };
   }
@@ -211,7 +234,7 @@ export function fillFromRequest(r: EntryRequest, members: readonly SplitMember[]
     date: r.date,
     category: r.category ?? '',
     paidById: known.has(r.paidById) ? r.paidById : '',
-    transferTo: simpleTransfer && known.has(r.shares[0].memberId) ? r.shares[0].memberId : '',
+    transferTo: simpleTransfer && known.has(r.shares[0].memberId) && r.shares[0].memberId !== r.paidById ? r.shares[0].memberId : '',
     multiTransfer: r.type === 'transfer' && !simpleTransfer,
     mode: simpleTransfer ? 'exact' : r.splitMode,
     state,
@@ -223,23 +246,29 @@ export function fillFromRequest(r: EntryRequest, members: readonly SplitMember[]
 
 /**
  * Riempie il form con un movimento salvato. Con la valuta estera tornano totale e quote ORIGINALI, con valuta
- * e cambio salvati, così salvare senza cambiare nulla fa ricalcolare al server gli stessi identici importi. Se
- * le quote sono esattamente quelle di una divisione in parti uguali si riapre in quella modalità.
+ * e cambio salvati, così salvare senza cambiare nulla fa ricalcolare al server gli stessi identici importi. Si
+ * riapre con la modalità di divisione (e i pesi) con cui è stato salvato; se il server non la conosce (movimenti
+ * di prima, importazioni) vale quella in parti uguali quando le quote corrispondono, altrimenti gli importi.
  */
 export function fillFromEntry(e: Entry, members: readonly SplitMember[], groupCurrency: string): FilledEntry {
   const savedRate = hasOriginal(e) ? rateFromApi(e.exchangeRate) : null;
   const foreign = hasOriginal(e) && savedRate ? e : null;
   const total = foreign ? foreign.originalTotalCents : e.totalCents;
   const shares = new Map(e.shares.map((s) => [s.memberId, foreign ? (s.originalAmountCents ?? s.amountCents) : s.amountCents]));
+  const weights = new Map(e.shares.map((s) => [s.memberId, s.weight ?? null]));
   const state: ParticipantsState = {};
   for (const m of members) {
     const amount = shares.get(m.id);
-    state[m.id] = { on: amount !== undefined, amount: amount !== undefined ? centsToInput(amount) : '', weight: 1 };
+    state[m.id] = { on: amount !== undefined, amount: amount !== undefined ? centsToInput(amount) : '', weight: weights.get(m.id) ?? 1 };
   }
   const participants = members.filter((m) => shares.has(m.id));
   const equal = previewSplit('equal', total, participants);
   const isEqual = equal.lines.every((l) => shares.get(l.memberId) === l.amountCents);
-  const mode: SplitMode = isEqual && participants.length > 0 && e.type !== 'transfer' ? 'equal' : 'exact';
+  const guessed: SplitMode = isEqual && participants.length > 0 && e.type !== 'transfer' ? 'equal' : 'exact';
+  // Le quote senza peso non bastano per riaprire «per quote».
+  const complete = e.splitMode !== 'weights' || e.shares.every((s) => s.weight != null);
+  const simpleTransfer = e.type === 'transfer' && e.shares.length === 1;
+  const mode: SplitMode = e.splitMode && complete && !simpleTransfer ? e.splitMode : guessed;
   return {
     type: e.type,
     description: e.description,
@@ -247,8 +276,9 @@ export function fillFromEntry(e: Entry, members: readonly SplitMember[], groupCu
     date: e.date,
     category: e.category ?? '',
     paidById: e.paidById,
-    transferTo: e.type === 'transfer' && e.shares.length === 1 ? e.shares[0].memberId : '',
-    multiTransfer: e.type === 'transfer' && e.shares.length !== 1,
+    // Un rimborso a sé stessi (importato prima che il server lo rifiutasse) si riapre con «A» da scegliere.
+    transferTo: simpleTransfer && e.shares[0].memberId !== e.paidById ? e.shares[0].memberId : '',
+    multiTransfer: e.type === 'transfer' && !simpleTransfer,
     mode,
     state,
     // Un movimento salvato con importi esatti resta com'è: le sue quote valgono come scritte a mano.

@@ -128,7 +128,7 @@ describe('AdminBackup', () => {
     pick(big);
     await submit();
     expect(requests).toHaveLength(0);
-    expect(el.querySelector('[role="alert"]')!.textContent).toContain('al massimo 25 MB');
+    expect(el.querySelector('[role="alert"]')!.textContent).toContain('al massimo 100 MB');
   });
 
   it('scarica il backup del gruppo scelto con Authorization, senza token nell’URL', async () => {
@@ -151,5 +151,24 @@ describe('AdminBackup', () => {
     expect(requests[0].url).toBe(`http://localhost/api/admin/groups/${GROUP.id}/backup`);
     expect(requests[0].headers.get('Authorization')).toBe(`Bearer ${TOKEN}`);
     expect(saved).toEqual(['pandacount-backup-11111111-20261206-1200.json']);
+  });
+
+  it('scaricamento rifiutato (backup troppo grande): mostra il motivo del server e non salva nessun file', async () => {
+    const saveSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const { fixture, el } = setup(() => json(409, { title: 'Il gruppo è troppo grande per il backup da qui.', code: 'backup_too_large' }, 'application/problem+json'));
+    Array.from(el.querySelectorAll('button')).find((b) => b.textContent.includes('Scarica backup'))!.click();
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r));
+    fixture.detectChanges();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Il gruppo è troppo grande per il backup da qui.');
+    expect(saveSpy).not.toHaveBeenCalled();
+  });
+
+  it('il campo del file dice in italiano quale file è stato scelto', () => {
+    const { el, pick } = setup(() => json(500, {}));
+    const label = el.querySelector<HTMLLabelElement>('label[for="backup-file"]')!;
+    expect(label.control).toBe(el.querySelector('input[type="file"]'));
+    expect(el.querySelector('#backup-file-name')?.textContent).toBe('Nessun file scelto');
+    pick(backupFile());
+    expect(el.querySelector('#backup-file-name')?.textContent).toBe('backup.json');
   });
 });

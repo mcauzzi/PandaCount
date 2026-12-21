@@ -29,11 +29,6 @@
   transform: scale(0.97);
 }
 
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 .btn--primary {
   background: var(--color-primary);
   color: var(--color-primary-contrast);
@@ -87,6 +82,40 @@
 .btn--block {
   display: flex;
   inline-size: 100%;
+}
+
+/* Disattivato: superficie spenta e testo secondario, non il colore del pulsante sbiadito. */
+.btn:disabled,
+.btn:disabled:hover {
+  border-color: var(--color-border);
+  background: var(--color-surface-2);
+  color: var(--color-text-muted);
+  filter: none;
+  cursor: not-allowed;
+}
+
+/* Azione secondaria di una riga: solo l'icona, area di tocco piena. */
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--tap-size);
+  block-size: var(--tap-size);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--color-text-muted);
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--color-surface-3);
+  color: var(--color-text);
+}
+
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 /* --- Campi --- */
@@ -239,6 +268,14 @@ section + .card {
   margin-block-start: var(--space-4);
 }
 
+app-theme-picker {
+  display: block;
+}
+
+.note-below {
+  margin-block: var(--space-3);
+}
+
 .card--highlight {
   border-color: var(--color-primary);
   background: var(--color-primary-soft);
@@ -275,6 +312,13 @@ section + .card {
 .badge--expense {
   background: var(--color-primary-soft);
   color: var(--color-primary-soft-text);
+}
+
+/* «tu»: contorno neutro, per non confondersi con il verde dei crediti. */
+.badge--self {
+  background: none;
+  color: var(--color-text);
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
 }
 
 .badge--danger {
@@ -330,6 +374,13 @@ section + .card {
   background: var(--color-surface);
   color: var(--color-text);
   box-shadow: var(--shadow-sm);
+  /* Nel tema scuro l'ombra non si vede: la scelta attiva si riconosce dal bordo. */
+  outline: var(--border-width) solid light-dark(transparent, var(--color-border-strong));
+  outline-offset: -1px;
+}
+
+.segmented__item:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
 }
 
 /* Chips (filtri) */
@@ -392,6 +443,13 @@ section + .card {
   overflow-wrap: anywhere;
 }
 
+.list__main--badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
 .list__aside {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
@@ -449,6 +507,15 @@ section + .card {
 .logo__patch,
 .logo__nose {
   fill: var(--color-logo-ink);
+}
+
+:root {
+  --logo-outline: light-dark(transparent, var(--color-logo-ring));
+}
+
+.logo__ear {
+  stroke: var(--logo-outline);
+  stroke-width: 2.5;
 }
 
 .logo__face {
@@ -629,6 +696,10 @@ section + .card {
   text-decoration: underline;
 }
 
+:root:has(.form__footer) .toasts {
+  inset-block-end: calc(5.5rem + env(safe-area-inset-bottom));
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;
@@ -684,13 +755,6 @@ section + .card {
 
 .install {
   margin-block-end: var(--space-3);
-}
-
-.fab:disabled {
-  border: 0;
-  opacity: 0.5;
-  cursor: not-allowed;
-  box-shadow: none;
 }
 
 button.list__button:disabled {

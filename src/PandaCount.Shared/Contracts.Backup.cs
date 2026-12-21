@@ -15,7 +15,7 @@ public static class BackupFormat
     public const int Version = 1;
 }
 
-/// <summary>Valori di <c>code</c> nei ProblemDetails del ripristino.</summary>
+/// <summary>Valori di <c>code</c> nei ProblemDetails di backup e ripristino.</summary>
 public static class BackupProblemCodes
 {
     /// <summary>409: in questa istanza esiste già un gruppo con l'id del backup. Si può ripristinare come copia (<c>newIds=true</c>).</summary>
@@ -23,6 +23,12 @@ public static class BackupProblemCodes
 
     /// <summary>409: membri, movimenti o chiavi del backup esistono già in questa istanza (in un altro gruppo). Si può ripristinare come copia.</summary>
     public const string IdsInUse = "backup_ids_in_use";
+
+    /// <summary>
+    /// 409 di <c>GET …/backup</c>: il gruppo supera i limiti del ripristino, quindi il file non si potrebbe ripristinare.
+    /// Per un gruppo così grande si usa <c>pg_dump</c>.
+    /// </summary>
+    public const string TooLarge = "backup_too_large";
 }
 
 /// <summary>
@@ -50,10 +56,16 @@ public sealed record BackupMemberDto(Guid Id, string Name, DateTimeOffset Create
 /// </summary>
 public sealed record BackupMemberKeyDto(Guid Id, Guid MemberId, string KeyHash, string? Label, DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt);
 
-/// <summary>Quota di un movimento; <c>OriginalAmountCents</c> solo per i movimenti in valuta estera.</summary>
-public sealed record BackupShareDto(Guid MemberId, long AmountCents, long? OriginalAmountCents);
+/// <summary>
+/// Quota di un movimento; <c>OriginalAmountCents</c> solo per i movimenti in valuta estera, <c>Weight</c> solo con la
+/// divisione <c>weights</c>.
+/// </summary>
+public sealed record BackupShareDto(Guid MemberId, long AmountCents, long? OriginalAmountCents, int? Weight = null);
 
-/// <summary>Movimento, anche eliminato (<c>DeletedAt</c>), con versione e campi della valuta originale.</summary>
+/// <summary>
+/// Movimento, anche eliminato (<c>DeletedAt</c>), con versione e campi della valuta originale. <c>SplitMode</c> è null
+/// (o manca) se la modalità di divisione non si conosce.
+/// </summary>
 public sealed record BackupEntryDto(
     Guid Id,
     DateOnly Date,
@@ -69,7 +81,8 @@ public sealed record BackupEntryDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     DateTimeOffset? DeletedAt,
-    IReadOnlyList<BackupShareDto> Shares);
+    IReadOnlyList<BackupShareDto> Shares,
+    SplitMode? SplitMode = null);
 
 /// <summary>
 /// Evento dello storico. <c>Id</c> vale solo dentro il file (serve a <c>RevertsEventId</c>): il ripristino

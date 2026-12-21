@@ -43,11 +43,11 @@ public static class AuditSnapshots
         return dto is { Shares: not null, Description: not null } && dto.Id != Guid.Empty ? dto : null;
     }
 
-    /// <summary>Snapshot di un membro; null se manca o ha un'altra forma.</summary>
+    /// <summary>Snapshot di un membro, con il nome normalizzato come quelli attuali; null se manca o ha un'altra forma.</summary>
     public static MemberSnapshot? ParseMember(string? json)
     {
         var dto = Parse<MemberSnapshot>(json);
-        return dto is { Name.Length: > 0 } && dto.Id != Guid.Empty ? dto : null;
+        return dto is { Name.Length: > 0 } && dto.Id != Guid.Empty ? dto with { Name = MemberNames.Normalize(dto.Name) } : null;
     }
 
     /// <summary>Snapshot del gruppo; null se manca o ha un'altra forma (es. i riepiloghi di «riporta a una data»).</summary>

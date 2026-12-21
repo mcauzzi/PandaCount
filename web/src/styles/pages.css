@@ -140,7 +140,7 @@
 
 .entry {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-3);
   min-block-size: var(--row-size-lg);
   padding: var(--space-3) var(--space-4);
@@ -164,8 +164,12 @@
   inline-size: var(--avatar-size);
   block-size: var(--avatar-size);
   border-radius: var(--radius-md);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-soft-text);
+}
+
+/* :where: le tinte delle categorie (classi avatar--N, in components.css) hanno la precedenza. */
+:where(.entry__icon) {
+  background: var(--color-surface-2);
+  color: var(--color-text-muted);
 }
 
 .entry__icon--transfer {
@@ -186,18 +190,19 @@
 }
 
 .entry__title {
-  font-weight: var(--font-weight-medium);
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  font-weight: var(--font-weight-medium);
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .entry__meta {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .entry__amounts {
@@ -370,6 +375,23 @@
   color: var(--color-info);
 }
 
+/* L'azione di annullamento sta a destra dell'evento, senza una riga sua. */
+.event-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.event-row > .event {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.event-row > .icon-btn {
+  margin-block-start: calc(-1 * var(--space-1));
+  margin-inline-end: calc(-1 * var(--space-2));
+}
+
 .event__body {
   flex: 1;
   min-inline-size: 0;
@@ -381,6 +403,14 @@
 
 .event__subject {
   font-weight: var(--font-weight-medium);
+}
+
+.event__subject:is(a) {
+  text-decoration: none;
+}
+
+.event__subject:is(a):is(:hover, :focus-visible) {
+  text-decoration: underline;
 }
 
 .event__time {
@@ -413,18 +443,44 @@
   inline-size: 6.5rem;
 }
 
+/* Sul telefono il nome del campo sta sopra: prima e dopo hanno metà riga ciascuno. */
+@media (max-width: 30rem) {
+  .diff tbody tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .diff tbody tr > * {
+    padding-inline: 0;
+  }
+
+  .diff__label {
+    grid-column: 1 / -1;
+    inline-size: auto;
+    padding-block-end: 0;
+  }
+
+  .diff tr > .diff__label ~ td {
+    border: 0;
+  }
+}
+
+.diff__before del,
+.diff__after ins {
+  border-radius: var(--radius-xs);
+  padding: 0 var(--space-1);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
 .diff__before del {
   color: var(--color-negative);
   background: var(--color-negative-soft);
-  border-radius: var(--radius-xs);
-  padding: 0 var(--space-1);
 }
 
 .diff__after ins {
   color: var(--color-positive);
   background: var(--color-positive-soft);
-  border-radius: var(--radius-xs);
-  padding: 0 var(--space-1);
 }
 
 .collapsed {
@@ -546,23 +602,41 @@
 
 .form__footer {
   position: sticky;
-  inset-block-end: calc(var(--tabbar-height) + env(safe-area-inset-bottom));
+  inset-block-end: 0;
   z-index: 10;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   margin-inline: calc(-1 * var(--space-4));
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom));
   background: var(--color-bg);
   border-block-start: var(--border-width) solid var(--color-border);
 }
 
+/* Riepilogo e pulsante sulla stessa riga: sul telefono la barra ruba poco spazio ai campi. */
+.form__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.form__bar > .btn {
+  flex: none;
+}
+
 .remainder {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  padding: var(--space-2) var(--space-3);
+  justify-content: center;
+  min-inline-size: 0;
+  min-block-size: var(--tap-size);
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-md);
   background: var(--color-surface-2);
+  font-size: var(--font-size-sm);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
@@ -571,7 +645,7 @@
 }
 
 .remainder__sub {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
@@ -593,19 +667,6 @@
 .remainder--ok .remainder__sub,
 .remainder--error .remainder__sub {
   color: inherit;
-  opacity: 0.85;
-}
-
-@media (min-width: 52rem) {
-  .form__footer {
-    inset-block-end: 0;
-    flex-direction: row;
-    align-items: center;
-  }
-
-  .remainder {
-    flex: 1;
-  }
 }
 
 /* --- Saldi --- */
@@ -687,7 +748,7 @@
   margin-inline: calc(-1 * var(--space-2));
   padding-inline: var(--space-2);
   border-radius: var(--radius-md);
-  background: var(--color-primary-soft);
+  box-shadow: inset 0 0 0 1.5px var(--color-border-strong);
 }
 
 .balance.is-self .balance__name {
@@ -740,13 +801,21 @@
   border-end-end-radius: var(--radius-pill);
 }
 
+/* Chi → a chi e quanto; poi come pagare; infine «Segna come pagato». */
 .settlement {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
   padding-block: var(--space-3);
+}
+
+.settlement__who {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  inline-size: 100%;
 }
 
 .settlement + .settlement {
@@ -754,7 +823,16 @@
 }
 
 .settlement__text {
-  flex: 1 1 14rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.settlement__text > .icon {
+  inline-size: 1rem;
+  block-size: 1rem;
+  margin-inline: var(--space-1);
+  color: var(--color-text-muted);
+  vertical-align: -0.15em;
 }
 
 .settlement__amount {
@@ -762,29 +840,42 @@
   white-space: nowrap;
 }
 
-/* Come pagare chi riceve: a capo sotto il rimborso, su tutta la larghezza. */
+/* Come pagare chi riceve: riquadro a tutta larghezza sotto il rimborso. */
 .payment-options {
   display: flex;
-  flex: 1 0 100%;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  gap: 0 var(--space-3);
+  inline-size: 100%;
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-md);
   background: var(--color-surface-2);
   font-size: var(--font-size-sm);
 }
 
 .payment-options__iban {
-  display: inline-flex;
+  display: flex;
   flex: 1 0 100%;
-  flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
-  min-inline-size: 0;
+}
+
+.payment-options__link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--tap-size);
+  font-weight: var(--font-weight-medium);
+  text-decoration: none;
+}
+
+.payment-options__link:hover {
+  text-decoration: underline;
 }
 
 .payment-options__label {
+  margin-inline-end: var(--space-2);
   color: var(--color-text-muted);
   font-weight: var(--font-weight-medium);
 }
@@ -798,6 +889,7 @@
 .payment-options__note {
   flex: 1 0 100%;
   margin: 0;
+  padding-block-end: var(--space-2);
   color: var(--color-text-muted);
   overflow-wrap: anywhere;
 }
@@ -816,6 +908,7 @@
   align-items: center;
   gap: var(--space-2);
   inline-size: 100%;
+  block-size: 100%;
   min-block-size: 8rem;
   padding: var(--space-4) var(--space-2);
   border: 2px solid var(--color-border);
@@ -959,6 +1052,11 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-block-start: var(--space-3);
+}
+
+/* In fondo e staccato dagli altri: è l'unico che non si annulla. */
+.admin-group__delete {
+  margin-inline-start: auto;
 }
 
 .admin-group.is-archived {

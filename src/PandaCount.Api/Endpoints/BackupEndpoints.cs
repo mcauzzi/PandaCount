@@ -1,6 +1,7 @@
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Net.Http.Headers;
 using Microsoft.OpenApi;
 using PandaCount.Api.Infrastructure;
 using PandaCount.Api.Services;
@@ -11,26 +12,33 @@ namespace PandaCount.Api.Endpoints;
 /// <summary>Backup e ripristino completo di un gruppo: solo amministrazione (<c>/api/admin/groups</c>, Admin__Token).</summary>
 public static class BackupEndpoints
 {
+    /// <summary>Margine sul limite della richiesta per separatori e intestazioni del multipart: i 100 MB valgono per il file.</summary>
+    private const int MultipartEnvelopeBytes = 64 * 1024;
+
     public static void MapBackup(this RouteGroupBuilder g)
     {
         g.MapGet("/{id:guid}/backup", async (Guid id, BackupService s, TimeProvider time, CancellationToken ct) =>
             {
                 var backup = await s.BackupAsync(id, ct);
                 var name = $"pandacount-backup-{id.ToString("N")[..8]}-{time.GetUtcNow():yyyyMMdd-HHmm}.json";
-                return TypedResults.File(BackupService.Serialize(backup), "application/json", name);
+                return TypedResults.Bytes(BackupService.Serialize(backup), "application/json", name);
             })
             .WithName("AdminBackupGroup")
             .WithSummary("Scarica il backup completo di un gruppo: membri, movimenti (anche eliminati), storico e hash delle chiavi dei nomi protetti.")
             .WithDescription("Il file non contiene il token del gruppo né il suo hash, e nemmeno le chiavi dei link personali. " +
-                             "Contiene però tutti i dati del gruppo: va custodito come il database.")
+                             "Contiene però tutti i dati del gruppo: va custodito come il database. 409 con code backup_too_large se il file " +
+                             "supererebbe i limiti del ripristino (100 MB, 100.000 movimenti, 500.000 eventi): in quel caso serve pg_dump.")
             .Produces<GroupBackupDto>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .WithRequestTimeout(RequestTimeouts.Long);
 
         g.MapPost("/restore", Restore)
             .WithName("AdminRestoreGroup")
             .WithSummary("Ripristina un backup come gruppo NUOVO, con un link nuovo (il token in chiaro compare solo in questa risposta).")
-            .WithDescription("Corpo: il file di backup come application/json, oppure multipart/form-data con un solo file nel campo 'file' (massimo 25 MB). " +
+            .CarriesSecret()
+            .WithDescription("Corpo: il file di backup come application/json, oppure multipart/form-data con un solo file nel campo 'file' (massimo 100 MB). " +
                              "Mantiene gli id del backup se nell'istanza non esistono già; se il gruppo esiste risponde 409 (code backup_group_exists; " +
                              "backup_ids_in_use se esistono già membri, movimenti o chiavi). Con newIds=true rigenera tutti gli id, rimappando i riferimenti " +
                              "e lo storico: in quel caso le chiavi dei nomi protetti si scartano. Tutto o niente: con un solo errore non si ripristina nulla (400 con l'elenco).")
@@ -66,48 +74,56 @@ public static class BackupEndpoints
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
-            .WithMetadata(new RequestSizeLimitAttribute(BackupService.MaxFileBytes))
-            .WithRequestTimeout(RequestTimeouts.Import)
+            .WithMetadata(new RequestSizeLimitAttribute(BackupService.MaxFileBytes + MultipartEnvelopeBytes))
+            .WithRequestTimeout(RequestTimeouts.Long)
             .DisableAntiforgery();
     }
 
     private static async Task<Results<Created<RestoreGroupResultDto>, ProblemHttpResult>> Restore(
         HttpRequest request, RestoreService s, CancellationToken ct, bool newIds = false)
     {
-        RestoreGroupResultDto result;
+        ReadOnlyMemory<byte> file;
         if (request.HasFormContentType)
         {
-            // Il file resta in memoria (filesystem in sola lettura): la soglia è sopra il limite della richiesta.
-            IFormCollection form;
-            try
-            {
-                form = await request.ReadFormAsync(new FormOptions
-                {
-                    MultipartBodyLengthLimit = BackupService.MaxFileBytes,
-                    MemoryBufferThreshold = (int)BackupService.MaxFileBytes + 64 * 1024,
-                    ValueCountLimit = 8,
-                }, ct);
-            }
-            catch (InvalidDataException)
-            {
-                return TypedResults.Problem(statusCode: StatusCodes.Status413PayloadTooLarge,
-                    title: $"Richiesta non valida o troppo grande (massimo {BackupService.MaxFileBytes / 1024 / 1024} MB).");
-            }
-            if (form.Files.Count != 1)
+            // Letto a mano invece che con ReadFormAsync, che terrebbe in memoria una seconda copia del file.
+            if (await ReadSingleFileAsync(request, ct) is not { } single)
                 return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest,
                     title: "Serve un solo file di backup nella richiesta (campo 'file').");
-            await using var stream = form.Files[0].OpenReadStream();
-            result = await s.RestoreAsync(stream, newIds, ct);
+            file = single;
         }
         else if (request.HasJsonContentType())
         {
-            result = await s.RestoreAsync(request.Body, newIds, ct);
+            file = await RestoreService.ReadLimitedAsync(request.Body, request.ContentLength, ct);
         }
         else
         {
             return TypedResults.Problem(statusCode: StatusCodes.Status415UnsupportedMediaType,
                 title: "Invia il backup come application/json o multipart/form-data.");
         }
+        var result = await s.RestoreAsync(file, newIds, ct);
         return TypedResults.Created($"/api/admin/groups/{result.Group.Id}", result);
+    }
+
+    /// <summary>L'unico file di una richiesta multipart; null se la richiesta non è valida o i file non sono esattamente uno.</summary>
+    private static async Task<ReadOnlyMemory<byte>?> ReadSingleFileAsync(HttpRequest request, CancellationToken ct)
+    {
+        var boundary = HeaderUtilities.RemoveQuotes(MediaTypeHeaderValue.Parse(request.ContentType).Boundary).Value;
+        if (string.IsNullOrEmpty(boundary)) return null;
+        ReadOnlyMemory<byte>? file = null;
+        try
+        {
+            var reader = new MultipartReader(boundary, request.Body);
+            while (await reader.ReadNextSectionAsync(ct) is { } section)
+            {
+                if (section.GetContentDispositionHeader()?.IsFileDisposition() != true) continue;
+                if (file is not null) return null;
+                file = await RestoreService.ReadLimitedAsync(section.Body, request.ContentLength, ct);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidDataException || (ex is IOException and not BadHttpRequestException))
+        {
+            return null; // multipart malformato o interrotto
+        }
+        return file;
     }
 }
