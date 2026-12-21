@@ -4,7 +4,6 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 // nessun HTML interpretato, compatibile con Trusted Types e con la CSP.
 const PATHS = {
   plus: ['M12 5v14', 'M5 12h14'],
-  list: ['M8 6h12', 'M8 12h12', 'M8 18h12', 'M4 6h.01', 'M4 12h.01', 'M4 18h.01'],
   scale: ['M12 4v16', 'M7 20h10', 'M5 8h14', 'M5 8l-3 6a3 3 0 0 0 6 0z', 'M19 8l-3 6a3 3 0 0 0 6 0z', 'M12 4h.01'],
   clock: ['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18', 'M12 7v5l3 2'],
   group: ['M9 11a3.5 3.5 0 1 0 0-7a3.5 3.5 0 0 0 0 7', 'M2.5 20a6.5 6.5 0 0 1 13 0', 'M16 4.5a3.5 3.5 0 0 1 0 6.5', 'M18 14a6 6 0 0 1 3.5 6'],
@@ -13,7 +12,6 @@ const PATHS = {
   chevronRight: ['M9 6l6 6l-6 6'],
   search: ['M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14', 'M16.5 16.5L21 21'],
   filter: ['M4 6h16', 'M7 12h10', 'M10 18h4'],
-  x: ['M6 6l12 12', 'M18 6L6 18'],
   check: ['M5 12.5l4.5 4.5L19 7'],
   trash: ['M4 7h16', 'M10 11v6', 'M14 11v6', 'M6 7l1 13h10l1-13', 'M9 7V4h6v3'],
   restore: ['M4 12a8 8 0 1 0 2.3-5.7', 'M4 4v4h4'],
@@ -29,7 +27,6 @@ const PATHS = {
   user: ['M12 12a4 4 0 1 0 0-8a4 4 0 0 0 0 8', 'M4 21a8 8 0 0 1 16 0'],
   archive: ['M3 4h18v4H3z', 'M5 8v12h14V8', 'M10 12h4'],
   refresh: ['M20 11a8 8 0 0 0-14.3-4.9L4 8', 'M4 4v4h4', 'M4 13a8 8 0 0 0 14.3 4.9L20 16', 'M20 20v-4h-4'],
-  more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'],
   arrowRight: ['M5 12h14', 'M13 6l6 6l-6 6'],
   alert: ['M12 3l10 18H2z', 'M12 10v4', 'M12 17.5h.01'],
   lock: ['M5 11h14v10H5z', 'M8 11V8a4 4 0 0 1 8 0v3'],
@@ -38,10 +35,14 @@ const PATHS = {
   transfer: ['M4 8h14', 'M14 4l4 4l-4 4', 'M20 16H6', 'M10 12l-4 4l4 4'],
   income: ['M12 19V5', 'M6 11l6-6l6 6'],
   wallet: ['M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M3 7l12-4v4', 'M16 13.5h.01'],
+  chart: ['M4 20h16', 'M7 16v-5', 'M12 16V5', 'M17 16v-8'],
+  currency: ['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18', 'M15.5 9a4 4 0 1 0 0 6', 'M7.5 11h5', 'M7.5 13h5'],
   offline: ['M3 3l18 18', 'M8.6 16.4a5 5 0 0 1 6.8 0', 'M5.3 13a9.5 9.5 0 0 1 3.4-2.2', 'M18.7 13a9.5 9.5 0 0 0-4.6-2.6', 'M2 9.3a14.5 14.5 0 0 1 4-2.7', 'M22 9.3a14.5 14.5 0 0 0-11.3-3.7', 'M12 20h.01'],
 } as const;
 
 export type IconName = keyof typeof PATHS;
+/** Tratti di un'icona disegnata altrove (stessa griglia 24×24), per quelle usate da una pagina sola. */
+export type IconPaths = readonly string[];
 
 @Component({
   selector: 'app-icon',
@@ -54,6 +55,9 @@ export type IconName = keyof typeof PATHS;
   </svg>`,
 })
 export class Icon {
-  readonly name = input.required<IconName>();
-  protected readonly paths = computed(() => PATHS[this.name()]);
+  readonly name = input.required<IconName | IconPaths>();
+  protected readonly paths = computed<IconPaths>(() => {
+    const name = this.name();
+    return typeof name === 'string' ? PATHS[name] : name;
+  });
 }

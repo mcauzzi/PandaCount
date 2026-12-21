@@ -1,5 +1,5 @@
 import type { Entry } from '../core/http/api';
-import { groupByMonth, mergeById } from './entry-list';
+import { groupByMonth, mergeById } from './entry-list-state';
 
 const entry = (id: string, date: string, totalCents: number, type: Entry['type'] = 'expense'): Entry =>
   ({ id, date, type, totalCents, deletedAt: null, shares: [] }) as unknown as Entry;
