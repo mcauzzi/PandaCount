@@ -21,7 +21,7 @@ builder.WebHost.ConfigureKestrel(k =>
     k.Limits.MaxRequestBodySize = BodySizeLimitMiddleware.DefaultLimit; // 1 MB; l'import ha un limite dedicato di 5 MB
 });
 // Opzioni di tutte le form multipart, cioè dell'import (limite ImportService.MaxFileBytes): il ripristino del
-// backup ha un file più grande e legge la form con opzioni sue (BackupEndpoints).
+// backup ha un file più grande e legge il multipart da solo (BackupEndpoints).
 builder.Services.Configure<FormOptions>(o =>
 {
     o.MultipartBodyLengthLimit = ImportService.MaxFileBytes;

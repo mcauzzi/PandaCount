@@ -149,7 +149,7 @@ Solo dall'amministrazione (`Admin__Token`): `GET /api/admin/groups/{id}/backup` 
 
 - Il gruppo ripristinato ha sempre un token nuovo, generato dal server e mostrato una volta: un hash di token
   scritto nel file viene ignorato, quindi chi prepara un file non può scegliersi il link.
-- Il file è trattato come input non fidato, anche se arriva con il token di amministrazione: 25 MB al massimo
+- Il file è trattato come input non fidato, anche se arriva con il token di amministrazione: 100 MB al massimo
   (anche senza `Content-Length`), limiti sul numero di membri, movimenti, eventi, chiavi e quote, annidamento
   del JSON limitato, e ogni campo validato con le regole dell'API (lunghezze, caratteri di controllo, importi,
   somma delle quote uguale al totale, coerenza della valuta estera). Tutto o niente, in una transazione.

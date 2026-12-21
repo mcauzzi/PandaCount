@@ -18,8 +18,11 @@ public sealed class BackupService(
 {
     // Limiti del file di backup: li applicano RestoreService e BackupParser.
 
-    /// <summary>Dimensione massima del file di ripristino (25 MB).</summary>
-    public const long MaxFileBytes = 25 * 1024 * 1024;
+    /// <summary>
+    /// Dimensione massima del file di ripristino (100 MB). Un'importazione da 10.000 righe con 8 membri occupa circa 32 MB,
+    /// e il doppio se poi viene annullata (lo storico conserva il prima e il dopo di ogni movimento).
+    /// </summary>
+    public const long MaxFileBytes = 100 * 1024 * 1024;
 
     public const int MaxMembers = 5_000;
     public const int MaxMemberKeys = 20_000;
@@ -32,6 +35,10 @@ public sealed class BackupService(
     /// <summary>
     /// Tutto il gruppo in un oggetto solo. Non contiene il token del gruppo né il suo hash, né le chiavi dei link
     /// personali: delle chiavi di dispositivo c'è solo l'hash.
+    /// <para>
+    /// Un gruppo oltre i limiti del ripristino viene rifiutato (409 <c>backup_too_large</c>): un file che poi non si può
+    /// ripristinare farebbe credere di avere un backup.
+    /// </para>
     /// </summary>
     public async Task<GroupBackupDto> BackupAsync(Guid id, CancellationToken ct)
     {
@@ -40,6 +47,7 @@ public sealed class BackupService(
 
         var group = await db.Groups.AsNoTracking().FirstOrDefaultAsync(g => g.Id == id, ct)
                     ?? throw ApiProblemException.NotFound("Gruppo");
+        await EnsureWithinLimitsAsync(id, ct);
         var members = await db.Members.IgnoreQueryFilters().AsNoTracking()
             .Where(m => m.GroupId == id).OrderBy(m => m.CreatedAt).ThenBy(m => m.Id).ToListAsync(ct);
         var keys = await db.MemberKeys.IgnoreQueryFilters().AsNoTracking()
@@ -72,5 +80,44 @@ public sealed class BackupService(
                 AuditSnapshots.ParseElement(a.Before), AuditSnapshots.ParseElement(a.After), a.RevertsEventId, a.BatchId)).ToList());
     }
 
-    public static byte[] Serialize(GroupBackupDto backup) => JsonSerializer.SerializeToUtf8Bytes(backup, AuditWriter.SnapshotJson);
+    /// <summary>Controlli prima di caricare i dati: conteggi e, dagli snapshot dello storico, una stima per difetto della dimensione.</summary>
+    private async Task EnsureWithinLimitsAsync(Guid id, CancellationToken ct)
+    {
+        // Il testo di un jsonb ha uno spazio dopo ogni «:» e «,»: senza, il JSON è al massimo un terzo più corto.
+        var snapshotBytes = await db.Database.SqlQuery<long>($"""
+            SELECT coalesce(sum(coalesce(octet_length("before"::text), 0) + coalesce(octet_length("after"::text), 0)), 0)::bigint AS "Value"
+            FROM audit_events WHERE group_id = {id}
+            """).SingleAsync(ct);
+        if (snapshotBytes * 2 / 3 > MaxFileBytes
+            || await db.Entries.IgnoreQueryFilters().CountAsync(e => e.GroupId == id, ct) > MaxEntries
+            || await db.AuditEvents.IgnoreQueryFilters().CountAsync(a => a.GroupId == id, ct) > MaxAuditEvents
+            || await db.Members.IgnoreQueryFilters().CountAsync(m => m.GroupId == id, ct) > MaxMembers
+            || await db.MemberKeys.IgnoreQueryFilters().CountAsync(k => k.GroupId == id && k.Kind == MemberKeyKind.Device, ct) > MaxMemberKeys)
+            throw TooLarge();
+    }
+
+    /// <summary>Il file di backup; 409 se supera <paramref name="maxBytes"/>, il limite del ripristino.</summary>
+    public static ReadOnlyMemory<byte> Serialize(GroupBackupDto backup, long maxBytes = MaxFileBytes)
+    {
+        using var buffer = new LimitedBuffer(maxBytes);
+        JsonSerializer.Serialize(buffer, backup, AuditWriter.SnapshotJson);
+        return buffer.GetBuffer().AsMemory(0, (int)buffer.Length);
+    }
+
+    private static ApiProblemException TooLarge() => new(
+        StatusCodes.Status409Conflict,
+        $"Il gruppo è troppo grande per il backup da qui: il file supererebbe i limiti del ripristino ({MaxFileBytes / 1024 / 1024} MB, " +
+        $"{MaxEntries} movimenti, {MaxAuditEvents} eventi dello storico) e non si potrebbe ripristinare. Fai un backup del database con pg_dump.",
+        code: BackupProblemCodes.TooLarge);
+
+    /// <summary>Buffer in memoria (il filesystem è in sola lettura) che si ferma al limite invece di crescere.</summary>
+    private sealed class LimitedBuffer(long maxBytes) : MemoryStream
+    {
+        // Anche Write(ReadOnlySpan) passa da qui: MemoryStream lo rimanda a questo metodo nelle classi derivate.
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (Length + count > maxBytes) throw TooLarge();
+            base.Write(buffer, offset, count);
+        }
+    }
 }

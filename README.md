@@ -622,8 +622,12 @@ compresi (anche gli IBAN): va custodito come un dump del database e non va commi
 - Tutto o niente, in una sola transazione. Il file viene controllato campo per campo con le stesse regole
   dell'API (testi, importi, somma delle quote, valuta estera, riferimenti tra membri, movimenti e storico): con un
   solo errore non si ripristina nulla e la risposta (`400`) elenca i problemi.
-- Limiti: file di 25 MB al massimo, 5.000 membri, 100.000 movimenti, 500.000 eventi dello storico. Un gruppo più
-  grande di così si salva e si ripristina con gli strumenti di Postgres (`pg_dump`).
+- Limiti: file di 100 MB al massimo, 5.000 membri, 100.000 movimenti, 500.000 eventi dello storico. Un gruppo più
+  grande di così non si può scaricare da qui (`409`, invece di un file che poi non si ripristina): si salva e si
+  ripristina con gli strumenti di Postgres (`pg_dump`). Per un'idea: 10.000 movimenti importati con 8 membri
+  occupano circa 32 MB, il doppio se l'import è stato annullato.
+- Il file passa tutto dalla memoria: ripristinare quello dell'esempio (66 MB) è riuscito con l'heap di .NET limitato a
+  640 MB e non a 576. Se il contenitore ha un limite di memoria, lascia almeno 1 GB prima di un ripristino grande.
 - Un backup scritto con una versione del formato diversa (`formatVersion`) viene rifiutato con un messaggio chiaro.
 
 Il backup di un gruppo non sostituisce il backup del database (`pg_dump`): serve a spostare un gruppo su un'altra
