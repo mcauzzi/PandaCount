@@ -1,6 +1,7 @@
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { GroupApi, credentialHeaders } from '../http/api';
 import { Connectivity } from '../http/connectivity';
+import { withTimeout } from '../http/timeout';
 import { plural } from '../domain/format';
 import { DeviceGroups, type SavedGroup, memberKeyOf } from '../group/device-groups';
 import { GroupSession } from '../group/session';
@@ -14,6 +15,8 @@ const BACKOFF_MIN_MS = 5_000;
 const BACKOFF_MAX_MS = 5 * 60_000;
 /** Un'altra scheda sta già inviando: si riguarda tra poco. */
 const LOCKED_RETRY_MS = 3_000;
+/** Una richiesta senza risposta non deve bloccare la coda: oltre questa attesa vale come rete assente. */
+const SEND_TIMEOUT_MS = 30_000;
 const LOCK_NAME = 'pandacount-outbox';
 
 /** Dati di un movimento scritto nel form, da mettere in coda o da sostituire a quelli in coda. */
@@ -266,22 +269,28 @@ export class Outbox {
       return credentialHeaders({ token: current.token, memberId, memberKey: memberKeyOf(current, memberId) });
     };
     return {
-      me: () => callResult(c.GET('/api/me', { headers: { Authorization: `Bearer ${group.token}` } })),
+      me: () => withTimeout(SEND_TIMEOUT_MS, (signal) => callResult(c.GET('/api/me', { headers: { Authorization: `Bearer ${group.token}` }, signal }))),
       post: (item) =>
-        callResult(
-          c.POST('/api/entries', {
-            headers: headers(item.memberId),
-            params: { header: { 'Idempotency-Key': item.id } },
-            body: item.request,
-          }),
+        withTimeout(SEND_TIMEOUT_MS, (signal) =>
+          callResult(
+            c.POST('/api/entries', {
+              headers: headers(item.memberId),
+              params: { header: { 'Idempotency-Key': item.id } },
+              body: item.request,
+              signal,
+            }),
+          ),
         ),
       put: (item, entryId, expectedVersion) =>
-        callResult(
-          c.PUT('/api/entries/{id}', {
-            headers: headers(item.memberId),
-            params: { path: { id: entryId } },
-            body: { ...item.request, expectedVersion },
-          }),
+        withTimeout(SEND_TIMEOUT_MS, (signal) =>
+          callResult(
+            c.PUT('/api/entries/{id}', {
+              headers: headers(item.memberId),
+              params: { path: { id: entryId } },
+              body: { ...item.request, expectedVersion },
+              signal,
+            }),
+          ),
         ),
       patch: (item, fields) => this.store.update(item.id, (cur) => (cur.updatedAt === item.updatedAt ? { ...cur, ...fields } : null)),
       remove: (item) => this.store.delete(item.id, item.updatedAt),
