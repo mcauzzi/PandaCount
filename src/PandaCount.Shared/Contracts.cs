@@ -23,7 +23,10 @@ public enum EntryType
     [JsonStringEnumMemberName("income")] Income,
 }
 
-/// <summary>Modalità di divisione accettate in creazione/modifica. In database finiscono sempre gli importi.</summary>
+/// <summary>
+/// Modalità di divisione accettate in creazione/modifica. In database finiscono sempre gli importi; la modalità (con i
+/// pesi) si salva accanto, solo per riaprire il movimento com'era stato inserito.
+/// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<SplitMode>))]
 public enum SplitMode
 {
@@ -311,13 +314,17 @@ public sealed record UpdateMemberRequest(string? Name = null, bool? IsArchived =
 /// <summary>
 /// Quota di un movimento. <c>AmountCents</c> è sempre nella valuta del gruppo. <c>OriginalAmountCents</c> c'è solo
 /// nei movimenti in valuta estera: è la quota nella valuta originale (la somma è <c>OriginalTotalCents</c>).
+/// <c>Weight</c> c'è solo con la divisione <c>weights</c>: è il peso indicato da chi ha inserito il movimento.
 /// </summary>
-public sealed record EntryShareDto(Guid MemberId, string MemberName, long AmountCents, long? OriginalAmountCents = null);
+public sealed record EntryShareDto(
+    Guid MemberId, string MemberName, long AmountCents, long? OriginalAmountCents = null, int? Weight = null);
 
 /// <summary>
 /// Movimento. <c>TotalCents</c> e le quote sono sempre nella valuta del gruppo. <c>Version</c> parte da 1 e cresce
 /// di 1 a ogni modifica, eliminazione o ripristino. <c>OriginalCurrency</c>, <c>OriginalTotalCents</c> ed
 /// <c>ExchangeRate</c> sono valorizzati (tutti e tre) solo per i movimenti inseriti in valuta estera.
+/// <c>SplitMode</c> è la modalità di divisione scelta; null se non si conosce (movimenti importati o salvati prima
+/// che venisse registrata). Con <c>equal</c> e <c>weights</c> le quote elencano tutti i partecipanti, anche quelli a zero.
 /// </summary>
 public sealed record EntryDto(
     Guid Id,
@@ -335,7 +342,8 @@ public sealed record EntryDto(
     int Version = 1,
     string? OriginalCurrency = null,
     long? OriginalTotalCents = null,
-    decimal? ExchangeRate = null);
+    decimal? ExchangeRate = null,
+    SplitMode? SplitMode = null);
 
 /// <summary>Valuta originale già usata nel gruppo, con il cambio dell'ultimo movimento che l'ha usata.</summary>
 public sealed record EntryCurrencyDto(string Currency, decimal ExchangeRate);

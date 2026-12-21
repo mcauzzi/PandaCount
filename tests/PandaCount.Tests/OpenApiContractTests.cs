@@ -54,6 +54,8 @@ public class OpenApiContractTests
         var schemas = root.GetProperty("components").GetProperty("schemas");
         var entryType = schemas.GetProperty("EntryType");
         Assert.Equal(["expense", "transfer", "income"], entryType.GetProperty("enum").EnumerateArray().Select(e => e.GetString()));
+        // splitMode è nullable in EntryDto ma non in EntryRequest: il null non deve finire nello schema condiviso.
+        Assert.DoesNotContain(schemas.GetProperty("SplitMode").GetProperty("enum").EnumerateArray(), e => e.ValueKind == JsonValueKind.Null);
         var entryDto = schemas.GetProperty("EntryDto");
         Assert.Contains("totalCents", entryDto.GetProperty("required").EnumerateArray().Select(e => e.GetString()));
         Assert.True(root.GetProperty("components").GetProperty("securitySchemes").TryGetProperty("LinkToken", out _));

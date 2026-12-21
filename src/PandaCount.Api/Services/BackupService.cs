@@ -65,7 +65,8 @@ public sealed class BackupService(
                 e.Id, e.Date, e.Type, e.Description, e.Category, e.PaidById, e.TotalCents,
                 e.OriginalCurrency, e.OriginalTotalCents, Money.NormalizeRate(e.ExchangeRate),
                 e.Version, e.CreatedAt, e.UpdatedAt, e.DeletedAt,
-                e.Shares.OrderBy(s => s.MemberId).Select(s => new BackupShareDto(s.MemberId, s.AmountCents, s.OriginalAmountCents)).ToList())).ToList(),
+                e.Shares.OrderBy(s => s.MemberId).Select(s => new BackupShareDto(s.MemberId, s.AmountCents, s.OriginalAmountCents, s.Weight)).ToList(),
+                e.SplitMode)).ToList(),
             events.Select(a => new BackupAuditEventDto(
                 a.Id, a.CreatedAt, a.Actor, a.ActorMemberId, a.ActorVerified, a.Action, a.EntityType, a.EntityId,
                 AuditSnapshots.ParseElement(a.Before), AuditSnapshots.ParseElement(a.After), a.RevertsEventId, a.BatchId)).ToList());

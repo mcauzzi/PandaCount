@@ -167,6 +167,7 @@ public sealed class RestoreService(
             OriginalCurrency = e.OriginalCurrency,
             OriginalTotalCents = e.OriginalTotalCents,
             ExchangeRate = e.ExchangeRate,
+            SplitMode = e.SplitMode,
             Version = e.Version,
             CreatedAt = e.CreatedAt,
             UpdatedAt = e.UpdatedAt,
@@ -177,6 +178,7 @@ public sealed class RestoreService(
                 MemberId = s.MemberId,
                 AmountCents = s.AmountCents,
                 OriginalAmountCents = s.OriginalAmountCents,
+                Weight = s.Weight,
             }).ToList(),
         }));
         await db.SaveChangesAsync(ct);
