@@ -61,7 +61,14 @@ describe('formatCents', () => {
   it('formatta in it-IT con l\'euro, senza virgola mobile', () => {
     expect(nbsp(formatCents(1250))).toBe('12,50 €');
     expect(nbsp(formatCents(7))).toBe('0,07 €');
-    expect(nbsp(formatCents(-6212))).toBe('-62,12 €');
+    // Segno meno tipografico (U+2212), non il trattino.
+    expect(nbsp(formatCents(-6212))).toBe('\u221262,12 €');
+    // Migliaia separate anche sotto 10.000.
+    expect(nbsp(formatCents(102164))).toBe('1.021,64 €');
+    expect(nbsp(formatCents(-102164, 'USD'))).toBe('\u22121.021,64 USD');
+    expect(parseAmount('1.021,64').cents).toBe(102164);
+    expect(parseAmount('\u22125').error).toContain('negativo');
+    expect(parseAmount('-5').error).toContain('negativo');
     expect(nbsp(formatCents(0))).toBe('0,00 €');
     expect(nbsp(formatCents(123456789))).toBe('1.234.567,89 €');
     expect(nbsp(formatCents(MAX_AMOUNT_CENTS))).toBe('1.000.000.000,00 €');

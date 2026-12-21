@@ -27,5 +27,5 @@ export function selfImpact(e: ImpactEntry, memberId: string | null, currency: st
   }
   return delta > 0
     ? { text: $localize`:@@domain.impact.owed:ti devono ${formatCents(delta, currency)}:amount:`, positive: true }
-    : { text: $localize`:@@domain.impact.share:la tua quota: ${formatCents(-delta, currency)}:amount:`, positive: false };
+    : { text: $localize`:@@domain.impact.share:tu: ${formatCents(-delta, currency)}:amount:`, positive: false };
 }

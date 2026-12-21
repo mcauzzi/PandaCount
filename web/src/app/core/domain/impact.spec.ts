@@ -20,11 +20,11 @@ const text = (e: ImpactEntry, me: string | null) => {
 describe('selfImpact', () => {
   it('spesa: chi paga riceve il resto, gli altri vedono la loro quota', () => {
     expect(text(entry({}), 'a')).toEqual({ text: 'ti devono 20,00 €', positive: true });
-    expect(text(entry({}), 'b')).toEqual({ text: 'la tua quota: 10,00 €', positive: false });
+    expect(text(entry({}), 'b')).toEqual({ text: 'tu: 10,00 €', positive: false });
   });
 
   it('entrata: il segno si inverte', () => {
-    expect(text(entry({ type: 'income' }), 'a')).toEqual({ text: 'la tua quota: 20,00 €', positive: false });
+    expect(text(entry({ type: 'income' }), 'a')).toEqual({ text: 'tu: 20,00 €', positive: false });
     expect(text(entry({ type: 'income' }), 'b')).toEqual({ text: 'ti devono 10,00 €', positive: true });
   });
 

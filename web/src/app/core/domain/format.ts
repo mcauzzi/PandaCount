@@ -24,7 +24,8 @@ export function formatDayLong(date: string): string {
 
 export function formatDayShort(date: string): string {
   const d = parseDay(date);
-  return d ? dayShortFmt.format(d) : date;
+  // Spazio unificatore: giorno e mese non finiscono su due righe.
+  return d ? dayShortFmt.format(d).replace(' ', '\u00a0') : date;
 }
 
 /** "2026-12" → "dicembre 2026". */
