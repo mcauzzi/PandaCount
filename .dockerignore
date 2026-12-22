@@ -9,7 +9,8 @@
 .idea/
 tests/
 docs/
-*.md
+.claude/
+**/*.md
 **/tricount*.json
 **/*_expenses.json
 compose.yml
