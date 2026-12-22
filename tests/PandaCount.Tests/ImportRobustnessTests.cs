@@ -69,7 +69,11 @@ public class ImportRobustnessTests
         var balances = (await g.BalancesAsync()).Balances.ToDictionary(b => b.MemberName, b => b.BalanceCents);
         Assert.Equal(new Dictionary<string, long>
         {
-            ["Anna"] = -4350, ["Bruno"] = 1149, ["Carla"] = -12051, ["Dario"] = -4969, ["Elena"] = 20221,
+            ["Anna"] = -4350,
+            ["Bruno"] = 1149,
+            ["Carla"] = -12051,
+            ["Dario"] = -4969,
+            ["Elena"] = 20221,
         }, balances);
 
         // Rilanciare gli stessi due file: tutto duplicato.

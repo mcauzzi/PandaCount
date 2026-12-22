@@ -45,6 +45,8 @@ jobs:
           dotnet-version: "10.0.x"
       # Locked mode: fallisce se packages.lock.json non corrisponde. NuGetAudit blocca le vulnerabilità note.
       - run: dotnet restore --locked-mode
+      # Stile di .editorconfig (altrimenti: dotnet format --no-restore).
+      - run: dotnet format --no-restore --verify-no-changes
       - run: dotnet build --configuration Release --no-restore
       # Include il controllo che docs/openapi.json sia aggiornato.
       - run: dotnet test --configuration Release --no-build --logger "trx;LogFileName=test-results.trx"

@@ -85,8 +85,8 @@ public class BackupTests
         (await g.Client(bruno.Id).PutAsJsonAsync($"/api/entries/{dinner.Id}", update)).EnsureSuccessStatusCode();
         dinner = (await g.Client().GetFromJsonAsync<EntryDto>($"/api/entries/{dinner.Id}"))!;
 
-        var usd = await g.AddEntryAsync(Requests.Exact(EntryType.Expense, bruno.Id, 5000, (anna.Id, 1999), (bruno.Id, 3001))
-            with { OriginalCurrency = "USD", ExchangeRate = 0.9225m });
+        var usdRequest = Requests.Exact(EntryType.Expense, bruno.Id, 5000, (anna.Id, 1999), (bruno.Id, 3001));
+        var usd = await g.AddEntryAsync(usdRequest with { OriginalCurrency = "USD", ExchangeRate = 0.9225m });
         var transfer = await g.AddEntryAsync(Requests.Exact(EntryType.Transfer, carla.Id, 250, (anna.Id, 250)));
         Assert.Equal(EntryType.Transfer, transfer.Type);
         var deleted = await g.AddEntryAsync(Requests.Expense(carla.Id, 777, carla.Id, anna.Id));
@@ -308,8 +308,19 @@ public class BackupTests
         Assert.Empty(originalEntries.Select(e => e.Id).Intersect(copyEntries.Select(e => e.Id)));
         static string Shape(EntryDto e) => JsonSerializer.Serialize(new
         {
-            e.Date, e.Type, e.Description, e.Category, e.PaidByName, e.TotalCents, e.Version, e.OriginalCurrency, e.OriginalTotalCents, e.ExchangeRate,
-            e.CreatedAt, e.UpdatedAt, e.DeletedAt,
+            e.Date,
+            e.Type,
+            e.Description,
+            e.Category,
+            e.PaidByName,
+            e.TotalCents,
+            e.Version,
+            e.OriginalCurrency,
+            e.OriginalTotalCents,
+            e.ExchangeRate,
+            e.CreatedAt,
+            e.UpdatedAt,
+            e.DeletedAt,
             Shares = e.Shares.OrderBy(x => x.MemberName).Select(x => new { x.MemberName, x.AmountCents, x.OriginalAmountCents }),
         });
         Assert.Equal(originalEntries.Select(Shape).Order(), copyEntries.Select(Shape).Order());

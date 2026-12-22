@@ -1,0 +1,25 @@
+# Stile di C# e file di progetto. web/ ha il suo .editorconfig (root = true).
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{json,yml,yaml,csproj,props,sh,md}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.cs]
+csharp_style_namespace_declarations = file_scoped:warning
+dotnet_sort_system_directives_first = true
+csharp_using_directive_placement = outside_namespace:warning
+
+# Generati da `dotnet ef migrations add`: non si formattano.
+[src/PandaCount.Api/Data/Migrations/*.cs]
+generated_code = true
