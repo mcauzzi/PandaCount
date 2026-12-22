@@ -59,6 +59,12 @@ describe('novità dall\'ultima visita: eventi non visti', () => {
     expect(unseenEvents(events, markerOf(groupCreated), ANNA)).toEqual([]);
   });
 
+  it('chi si aggiunge da «Chi sei?» non trova come novità il proprio ingresso, ma quello degli altri sì', () => {
+    const joined = (id: number, memberId: string) => ev(id, null, { actor: 'anonimo', entityType: 'member', entityId: memberId, after: { name: NAMES[memberId] } });
+    const events = desc(groupCreated, joined(2, ANNA), joined(3, BRUNO));
+    expect(unseenEvents(events, markerOf(groupCreated), ANNA).map((e) => e.id)).toEqual([3]);
+  });
+
   it('chi sta solo guardando vede come novità gli eventi di tutti', () => {
     const events = desc(groupCreated, ev(2, ANNA), ev(3, BRUNO));
     expect(unseenEvents(events, markerOf(groupCreated), null).map((e) => e.id)).toEqual([3, 2]);

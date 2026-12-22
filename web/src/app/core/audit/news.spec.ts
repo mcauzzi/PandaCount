@@ -103,6 +103,24 @@ describe('News: novità dall\'ultima visita', () => {
     expect(readMarkers(localStorage)['g1'].id).toBe(3);
   });
 
+  it('quello che succede prima di rispondere a «Chi sei?» (es. la propria importazione) non è una novità', async () => {
+    const server = fakeServer();
+    const before = setup(server);
+    before.devices.save({ groupId: 'g1', token: TOKEN, name: 'Vacanze', isArchived: false });
+    await openAsAnna(before);
+    await sync(before);
+    server.state.audit.push(event(2, null, 'anonimo'));
+    await sync(before);
+    expect(before.news.marker()).toBeNull();
+
+    // Riaperta l'app con le stesse attività salvate, si sceglie il nome.
+    const t = setup(server, before.idb);
+    t.session.chooseMember(ANNA);
+    TestBed.tick();
+    await vi.waitFor(() => expect(t.news.marker()?.id).toBe(2));
+    expect(t.news.count()).toBe(0);
+  });
+
   it('conta le modifiche degli altri dopo la sincronizzazione, non le proprie; «Segna come viste» le azzera', async () => {
     const server = fakeServer();
     const t = setup(server);

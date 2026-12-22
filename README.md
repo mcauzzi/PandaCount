@@ -182,7 +182,8 @@ dispositivo, gruppo per gruppo, l'ultimo evento dello storico già visto (`local
   toccati, con «ti riguarda» (e un filo a sinistra) se paghi o hai una quota, prima o dopo la modifica.
 - **Quando diventano viste**: aprendo **Attività** (o con «Segna come viste»). Per quella visita la pagina tiene
   l'etichetta «Nuovo» sugli eventi e il divisore «Già visti» prima di quelli vecchi; ricaricando non ci sono più.
-- **Prima apertura di un gruppo** su un dispositivo: si parte dall'ultimo evento, niente valanga di novità.
+- **Prima apertura di un gruppo** su un dispositivo: si parte dall'ultimo evento quando si risponde a «Chi sei?», niente
+  valanga di novità. Non conta nemmeno il proprio ingresso, per chi si aggiunge da sé.
 - **Nessuna richiesta in più**: si usano le ultime 500 attività che l'app salva per l'uso offline a ogni
   sincronizzazione (dopo ogni caricamento e ogni modifica). Senza rete si vede quello che c'è sul dispositivo. Se
   dall'ultima visita gli eventi sono più di quelli salvati, il numero è per difetto («500+», «almeno 500 novità»).
@@ -397,9 +398,10 @@ senza `expectedVersion`, di due richieste arrivate nello stesso istante ne passa
 
 - **Quote «Importi».** Passando alla modalità «Importi» i campi delle quote non partono vuoti: contengono già la
   divisione in parti uguali del totale tra le persone selezionate, con gli stessi centesimi (e lo stesso
-  resto) di «In parti uguali». Finché non scrivi una quota a mano, le cifre seguono il totale e le persone
-  selezionate; dalla prima quota scritta a mano non vengono più toccate. «Dividi in parti uguali» le
-  ricalcola da capo.
+  resto) di «In parti uguali». Le quote scritte a mano restano ferme e quello che manca al totale si divide in
+  parti uguali tra gli altri selezionati, a ogni modifica: in una cena da 100 € con 18 € a Carla, gli altri tre si
+  dividono 82 €. Un campo svuotato torna automatico. In un movimento già salvato a importi tutte le quote valgono
+  come scritte a mano. «Dividi in parti uguali» le ricalcola da capo.
 - **Modifica.** Un movimento si riapre nella modalità di divisione con cui è stato salvato, con i pesi di «Quote» o gli
   importi scritti. Per quelli importati o salvati prima che la modalità fosse registrata, l'app la ricava dalle quote.
 - **Rimborso.** Chi dà e chi riceve sono sempre due persone diverse: scegliendo in «Da» chi era in «A» i due si
