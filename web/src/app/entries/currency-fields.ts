@@ -12,7 +12,8 @@ export type RateLookup = (currency: string, date: string) => Promise<Schemas['Ex
 /**
  * Da dove viene il cambio nel campo: `saved` è quello del movimento che si modifica, `typed` l'ha scritto l'utente,
  * gli altri li ha messi il form (`reference`: cambio di riferimento del giorno `date`; `used`: ultimo usato nel
- * gruppo; `none`: nessuno dei due). Il form sostituisce da solo soltanto quelli che ha messo lui.
+ * gruppo; `none`: nessuno dei due). Cambiando la data il form sostituisce soltanto quelli che ha messo lui; cambiando
+ * valuta li sostituisce tutti.
  */
 type RateOrigin = { from: 'none' | 'saved' | 'typed' | 'used' } | { from: 'reference'; date: string };
 
@@ -78,10 +79,11 @@ export class CurrencyDraft {
     this.saved = currency && rateText ? { currency, rateText } : null;
   }
 
+  /** Con un'altra valuta il cambio di prima non vale più, nemmeno se era scritto a mano. */
   setCurrency(text: string): void {
     const before = this.foreign();
     this.text.set(text);
-    if (this.foreign() === before || (this.origin().from === 'typed' && this.rateText() !== '')) return;
+    if (this.foreign() === before) return;
     if (this.saved && this.foreign() === this.saved.currency) {
       // Tornando alla valuta del movimento torna anche il suo cambio.
       this.keepRate();

@@ -98,8 +98,8 @@ l'anteprima del form: il cambio è un intero scalato di 10^8 (`BigInt`), mai un 
 test (`currency.spec.ts`) passano tutti i vettori di `docs/currency-vectors.json`. Nell'API il cambio è un
 numero JSON: ha al massimo 15 cifre significative, quindi il giro client → server → client non lo cambia.
 Il cambio nel form ha un'origine (`CurrencyDraft` in `entries/currency-fields.ts`): salvato con il movimento, scritto a
-mano, ultimo usato nel gruppo o di riferimento (`GET /api/exchange-rates`). Il form sostituisce da solo soltanto gli
-ultimi due, e ignora le risposte arrivate dopo che valuta, data o cambio sono cambiati o che si è premuto «Aggiungi»: si
+mano, ultimo usato nel gruppo o di riferimento (`GET /api/exchange-rates`). Cambiando la data il form sostituisce
+soltanto gli ultimi due, cambiando valuta tutti; ignora le risposte arrivate dopo che valuta, data o cambio sono cambiati o che si è premuto «Aggiungi»: si
 salva sempre il cambio che si vede. In modifica, cambiando valuta e tornando a quella del movimento torna il suo cambio.
 La richiesta non si interrompe mai: dopo 8 secondi si smette solo di aspettarla, perché un'interruzione vale come rete
 assente per tutta l'app. Le valute da scegliere sono in `core/domain/currency-list.ts`.

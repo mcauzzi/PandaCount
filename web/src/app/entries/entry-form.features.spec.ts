@@ -803,10 +803,10 @@ describe('Form movimento: valuta estera', () => {
     expect(ui.rate?.value).toBe('1,17');
     await ui.setCurrency('CHF');
     expect(ui.rate?.value).toBe('');
-    // Un cambio scritto a mano non viene sostituito.
+    // Anche un cambio scritto a mano vale solo per la sua valuta.
     await ui.setRate('1,05');
     await ui.setCurrency('USD');
-    expect(ui.rate?.value).toBe('1,05');
+    expect(ui.rate?.value).toBe('0,9225');
   });
 
   it('cambio non valido: messaggio e nessuna richiesta', async () => {
@@ -890,15 +890,25 @@ describe('Form movimento: valuta estera', () => {
       expect(posts[0].body).toMatchObject({ originalCurrency: 'USD', exchangeRate: 0.815, date: '2026-12-15' });
     });
 
-    it('un cambio scritto a mano non si tocca, né cambiando data né valuta', async () => {
+    it('un cambio scritto a mano resta cambiando la data; cambiando valuta si cerca quello nuovo', async () => {
       const { ui, rateCalls } = await setup({ reference: byDay });
       await ui.setCurrency('USD');
       await ui.setRate('0,9');
       expect(ui.text()).not.toContain('Cambio di riferimento');
       await ui.setDate('2026-12-15');
-      await ui.setCurrency('GBP');
       expect(ui.rate?.value).toBe('0,9');
       expect(rateCalls).toHaveLength(1);
+      await ui.setCurrency('GBP');
+      expect(ui.rate?.value).toBe('0,815');
+      expect(rateCalls.slice(1)).toEqual(['GBP 2026-12-15']);
+    });
+
+    it('cambiando valuta un cambio scritto a mano si azzera anche se quello nuovo non è disponibile', async () => {
+      const { ui } = await setup();
+      await ui.setCurrency('USD');
+      await ui.setRate('0,9');
+      await ui.setCurrency('JPY');
+      expect(ui.rate?.value).toBe('');
     });
 
     it('se non è disponibile resta l\'ultimo cambio usato', async () => {

@@ -409,7 +409,8 @@ senza `expectedVersion`, di due richieste arrivate nello stesso istante ne passa
   usate nel gruppo. Con una valuta estera compare il campo «Cambio», già compilato con il cambio di riferimento del
   giorno della spesa (o, se non è disponibile, con l'ultimo usato per quella valuta), e sotto l'importo l'anteprima del
   totale convertito («= 46,13 €»). Il testo sotto il cambio dice da dove viene. Cambiando la data il cambio proposto si
-  aggiorna; uno scritto a mano non viene mai sostituito. Importo e quote si scrivono nella valuta originale. In modifica
+  aggiorna e uno scritto a mano resta; cambiando valuta si riparte sempre dal cambio di quella nuova. Importo e quote si
+  scrivono nella valuta originale. In modifica
   il form ripropone importi originali, valuta e cambio salvati, anche se si cambia la data: salvare senza cambiare
   nulla non altera gli importi.
 - **Categoria.** Sta in «Altri dettagli», chiuso finché non serve e già aperto se il movimento ne ha una.

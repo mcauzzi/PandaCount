@@ -66,7 +66,8 @@ flowchart TD
 ```
 
 - La valuta sta accanto all'importo, con quelle già usate nel gruppo in cima all'elenco. Il cambio proposto segue la data;
-  quello scritto a mano o salvato con il movimento no. Se non arriva, salvare si può lo stesso scrivendolo.
+  quello scritto a mano o salvato con il movimento no. Cambiando valuta si riparte dal cambio di quella nuova (o da
+  quello salvato, se si torna alla valuta del movimento). Se non arriva, salvare si può lo stesso scrivendolo.
 - «Altri dettagli» si apre da solo se la categoria è già compilata.
 - Chi guarda soltanto deve scegliere chi ha pagato: nessun nome è proposto.
 - Senza rete c'è un avviso solo, «Sei offline». Quanti movimenti aspettano lo dice la sezione «Da inviare» in
