@@ -116,6 +116,8 @@ test("novità: badge, avviso e segni nell'elenco; Attività le mostra e le segna
   await expect(page.locator('.news-new')).toHaveCount(0);
   await expect(page.locator('.events__seen')).toHaveCount(0);
   await page.getByRole('link', { name: 'Movimenti' }).click();
+  // «Taxi» c'è anche in Attività: senza aspettare la pagina nuova, «reload» più sotto ricaricherebbe quella vecchia.
+  await page.waitForURL('**/movimenti');
   await expect(page.getByText('Taxi')).toBeVisible();
   await expect(page.locator('.news-banner')).toHaveCount(0);
   await expect(page.locator('.news-tag')).toHaveCount(0);

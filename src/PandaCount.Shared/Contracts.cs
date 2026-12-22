@@ -348,6 +348,12 @@ public sealed record EntryDto(
 /// <summary>Valuta originale già usata nel gruppo, con il cambio dell'ultimo movimento che l'ha usata.</summary>
 public sealed record EntryCurrencyDto(string Currency, decimal ExchangeRate);
 
+/// <summary>
+/// Cambio di riferimento da proporre: unità della valuta del gruppo per 1 unità di <c>Currency</c>. <c>RateDate</c> è il
+/// giorno del cambio, che può precedere quello chiesto (fine settimana). Tutti e due null se il cambio non è disponibile.
+/// </summary>
+public sealed record ExchangeRateDto(string Currency, decimal? ExchangeRate, DateOnly? RateDate);
+
 /// <summary>Quota in ingresso: per <c>exact</c> serve <c>AmountCents</c>, per <c>weights</c> serve <c>Weight</c>, per <c>equal</c> basta <c>MemberId</c>.</summary>
 public sealed record ShareInput(
     Guid MemberId,

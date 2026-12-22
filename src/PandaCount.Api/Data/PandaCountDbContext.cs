@@ -25,6 +25,7 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options, 
     public DbSet<Entry> Entries => Set<Entry>();
     public DbSet<EntryShare> EntryShares => Set<EntryShare>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<ExchangeRate> ExchangeRates => Set<ExchangeRate>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -130,6 +131,16 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options, 
             e.HasIndex(x => x.BatchId).HasFilter("batch_id IS NOT NULL");
             e.HasOne<Group>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
             e.HasQueryFilter(x => x.GroupId == CurrentGroupId);
+        });
+
+        // Senza filtro sul gruppo: è una cache di dati pubblici, comune a tutti.
+        b.Entity<ExchangeRate>(e =>
+        {
+            e.ToTable("exchange_rates", t => t.HasCheckConstraint("ck_exchange_rates_rate", "rate > 0"));
+            e.HasKey(x => new { x.Currency, x.QuoteCurrency, x.Date });
+            e.Property(x => x.Currency).HasMaxLength(3).IsFixedLength();
+            e.Property(x => x.QuoteCurrency).HasMaxLength(3).IsFixedLength();
+            e.Property(x => x.Rate).HasPrecision(18, 8);
         });
 
         ApplySnakeCase(b);

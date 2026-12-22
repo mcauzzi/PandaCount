@@ -13,7 +13,7 @@ Sul telefono, dall'elenco dei movimenti se non è detto altro. Toccare un campo 
 | --- | --- |
 | Entrare dal link e vedere i movimenti | 1 |
 | Aggiungere una spesa divisa tra tutti | 4; per la successiva si è già nell'elenco |
-| Indicare anche valuta o categoria | +2 |
+| Indicare anche la valuta (il cambio si compila da solo) o la categoria | +2 |
 | Dividere tra 2 persone su 5 | +3 |
 | Correggere una spesa | 3 |
 | Eliminare una spesa dal dettaglio | 2, con «Annulla» per circa 7 secondi |
@@ -50,7 +50,8 @@ flowchart TD
 ```mermaid
 flowchart TD
   A([Movimenti]) -->|Nuovo| B[Modulo: descrizione, importo, data, pagante, divisione]
-  B -->|Altri dettagli| V[Valuta e categoria] --> B
+  B -->|Valuta estera| W[Cambio del giorno già compilato,<br/>o l'ultimo usato se manca] --> B
+  B -->|Altri dettagli| V[Categoria] --> B
   B -->|Annulla con testo scritto| C{Uscire senza salvare?}
   C -->|Continua a scrivere| B
   C -->|Esci| A
@@ -64,7 +65,10 @@ flowchart TD
   I -->|Correggi| K[Modulo] --> G
 ```
 
-- «Altri dettagli» si apre da solo se è già compilato o se il salvataggio si ferma sulla valuta o sul cambio.
+- La valuta sta accanto all'importo, con quelle già usate nel gruppo in cima all'elenco. Il cambio proposto segue la data;
+  quello scritto a mano o salvato con il movimento no. Cambiando valuta si riparte dal cambio di quella nuova (o da
+  quello salvato, se si torna alla valuta del movimento). Se non arriva, salvare si può lo stesso scrivendolo.
+- «Altri dettagli» si apre da solo se la categoria è già compilata.
 - Chi guarda soltanto deve scegliere chi ha pagato: nessun nome è proposto.
 - Senza rete c'è un avviso solo, «Sei offline». Quanti movimenti aspettano lo dice la sezione «Da inviare» in
   Movimenti e l'avviso nelle altre pagine.

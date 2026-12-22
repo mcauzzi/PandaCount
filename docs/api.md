@@ -128,6 +128,7 @@ Regole di `POST /api/members/{id}/keys`:
 | GET | `/api/entries/monthly-totals` | | `MonthlyTotalDto[]` (`{ month: "yyyy-MM", expensesCents, expenseCount }`, mesi più recenti per primi): totale delle spese non cancellate per mese, stessi filtri dell'elenco (senza paginazione) |
 | GET | `/api/entries/categories` | | `string[]` |
 | GET | `/api/entries/currencies` | | `EntryCurrencyDto[]`: valute originali già usate nel gruppo (anche da movimenti eliminati), ognuna con il cambio del movimento modificato più di recente; la più recente per prima |
+| GET | `/api/exchange-rates?currency=USD&date=2026-12-18` | | `ExchangeRateDto` (`{ currency, exchangeRate, rateDate }`): cambio di riferimento da proporre, vedi [Valuta estera](#valuta-estera). `exchangeRate` e `rateDate` sono `null` se non è disponibile (non è un errore). `400` se la valuta non sono tre lettere o è quella del gruppo; al massimo 60 richieste al minuto per token |
 | GET | `/api/entries/{id}` | | `EntryDto` |
 | POST | `/api/entries` | `EntryRequest` (+ header facoltativo `Idempotency-Key`) | `201 EntryDto`; con una chiave già usata: `201` con il movimento già creato, oppure `422` `idempotency_key_reused` se i dati sono diversi |
 | PUT | `/api/entries/{id}` | `EntryRequest` | `EntryDto` (`409` se cancellato; `409` `entry_conflict` se `expectedVersion` non è la versione attuale) |
@@ -207,6 +208,11 @@ Un movimento può essere inserito in un'altra valuta con due campi facoltativi d
   spazi e lo mette in maiuscolo; non controlla che il codice esista);
 - `exchangeRate`: unità della valuta del gruppo per **1 unità della valuta originale** (`> 0`, al massimo
   `1000000`, al massimo 8 decimali). Esempio: gruppo in EUR, spesa in USD, `0.9225` = 1 USD vale 0,9225 €.
+
+Il server non sceglie mai il cambio di un movimento. `GET /api/exchange-rates` ne suggerisce uno: quello di riferimento
+del giorno `date` (di oggi, se la data è futura), preso da Frankfurter. `rateDate` è il giorno in cui è stato pubblicato,
+che può precedere `date` (fine settimana, festivi). Le risposte restano nel database: definitive se lette almeno tre
+giorni dopo la data, altrimenti per 6 ore.
 
 Con questi campi `totalCents` e, in modalità `exact`, gli `amountCents` delle quote sono nella valuta
 **originale** (la somma delle quote deve dare il totale originale). Il server:

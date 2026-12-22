@@ -555,6 +555,44 @@
   gap: var(--space-4);
 }
 
+/* Importo e valuta sulla stessa riga. Il codice visibile è un testo: la tendina vera, trasparente, gli sta sopra e
+   nell'elenco mostra anche i nomi delle valute. */
+.amount-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.amount-row > .input {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.currency-select {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.currency-select__code {
+  display: flex;
+  align-items: center;
+  font-weight: var(--font-weight-medium);
+}
+
+.currency-select:focus-within > .currency-select__code {
+  outline: var(--focus-width) solid var(--color-focus);
+  border-color: var(--color-focus);
+}
+
+.currency-select__list {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  font-size: var(--font-size-md);
+  opacity: 0;
+  cursor: pointer;
+}
+
 .input--amount.input:not(.input--small) {
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-bold);

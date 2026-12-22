@@ -217,3 +217,26 @@ public class AuditEvent
     /// <summary>Uguale per tutti gli eventi nati dalla stessa operazione (es. un import).</summary>
     public Guid? BatchId { get; set; }
 }
+
+/// <summary>
+/// Cambio di riferimento già letto dal servizio esterno (<c>ExchangeRateService</c>): una cache comune a tutti i gruppi,
+/// senza dati loro. Si può svuotare in ogni momento; i cambi dei movimenti sono salvati con i movimenti.
+/// </summary>
+public class ExchangeRate
+{
+    /// <summary>Valuta estera: il cambio dice quanto vale 1 unità di questa.</summary>
+    public string Currency { get; set; } = "";
+
+    /// <summary>Valuta in cui è espresso il cambio (quella del gruppo che l'ha chiesto).</summary>
+    public string QuoteCurrency { get; set; } = "";
+
+    /// <summary>Giorno chiesto.</summary>
+    public DateOnly Date { get; set; }
+
+    public decimal Rate { get; set; }
+
+    /// <summary>Giorno del cambio trovato: precede <see cref="Date"/> se quel giorno non ne sono usciti (fine settimana).</summary>
+    public DateOnly RateDate { get; set; }
+
+    public DateTimeOffset FetchedAt { get; set; }
+}

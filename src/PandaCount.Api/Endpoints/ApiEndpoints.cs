@@ -27,6 +27,7 @@ public static class ApiEndpoints
         tenant.MapGroup("/members").WithTags("Membri").MapMembers();
         tenant.MapGroup("/members/{id:guid}/keys").WithTags("Nomi protetti").MapMemberKeys();
         tenant.MapGroup("/entries").WithTags("Movimenti").MapEntries();
+        tenant.MapGroup("").WithTags("Movimenti").MapExchangeRates();
         tenant.MapGroup("").WithTags("Saldi").MapBalances();
         tenant.MapGroup("/stats").WithTags("Statistiche").MapStats();
         tenant.MapGroup("/audit").WithTags("Storico").MapAudit();

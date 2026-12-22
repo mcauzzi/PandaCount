@@ -139,9 +139,8 @@ test('valuta estera: anteprima del convertito, importo originale in elenco e det
   await page.getByRole('link', { name: 'Nuovo movimento' }).click();
   await page.getByLabel('Descrizione').fill('Hotel a New York');
   await page.getByLabel(/Importo/).fill('100');
-  await page.getByText('Altri dettagli').click();
   await expect(page.getByLabel('Valuta')).toHaveValue('EUR');
-  await page.getByLabel('Valuta').fill('usd');
+  await page.getByLabel('Valuta').selectOption('USD');
   await expect(page.getByLabel('Valuta')).toHaveValue('USD');
   await page.getByLabel(/Cambio/).fill('0,9225');
   // 100,00 USD × 0,9225 = 92,25 €.
@@ -201,10 +200,31 @@ test('valuta estera: anteprima del convertito, importo originale in elenco e det
 
   // Un altro movimento in USD: il cambio parte dall'ultimo usato.
   await page.getByRole('link', { name: 'Nuovo movimento' }).click();
-  await page.getByText('Altri dettagli').click();
-  await page.getByLabel('Valuta').fill('USD');
+  await page.getByLabel('Valuta').selectOption('USD');
   await expect(page.getByLabel(/Cambio/)).toHaveValue('0,9225');
   await expect(page.getByText('Ultimo cambio usato per USD')).toBeVisible();
+
+  // Con il cambio di riferimento disponibile parte da quello, e segue la data.
+  await page.route('**/api/exchange-rates?*', (route) => {
+    const date = new URL(route.request().url()).searchParams.get('date')!;
+    const exchangeRate = date === '2026-12-18' ? 0.85324 : 0.86;
+    return route.fulfill({ json: { currency: 'USD', exchangeRate, rateDate: date } });
+  });
+  await page.getByLabel('Data').fill('2026-12-18');
+  await expect(page.getByLabel(/Cambio/)).toHaveValue('0,85324');
+  await expect(page.getByText('Cambio di riferimento del 18 dic 2026')).toBeVisible();
+  await page.getByLabel('Data').fill('2026-12-15');
+  await expect(page.getByLabel(/Cambio/)).toHaveValue('0,86');
+  await page.getByLabel('Descrizione').fill('Taxi');
+  await page.getByLabel(/Importo/).fill('10');
+  await expect(page.getByTestId('converted')).toHaveText('= 8,60 €');
+  await page.getByRole('button', { name: 'Aggiungi' }).click();
+  await page.waitForURL('**/movimenti');
+  expect((await entries(g.token)).find((e) => e.description === 'Taxi')).toMatchObject({
+    totalCents: 860,
+    originalCurrency: 'USD',
+    exchangeRate: 0.86,
+  });
 });
 
 test('conflitto di modifica: «Ricarica» e «Sovrascrivi comunque» nel form, eliminazione protetta nel dettaglio', async ({
