@@ -17,7 +17,7 @@ import { UnsavedChanges } from '../core/ui/unsaved';
 import { Icon } from '../shared/icon';
 import { Radio } from '../shared/radio';
 import { CurrencyDraft, CurrencyFields } from './currency-fields';
-import { EntryConflict } from './entry-conflict';
+import { type CurrentVersion, EntryConflict } from './entry-conflict';
 import { type EntryDraft, type EntryRequest, type FilledEntry, buildEntryRequest, draftFingerprint, entryRemainder, fillFromEntry, fillFromRequest } from './entry-request';
 import { SplitDraft, SplitEditor } from './split-editor';
 
@@ -77,8 +77,11 @@ export class EntryFormPage {
   private readonly pendingItem = signal<Pick<PendingEntry, 'names' | 'error'> | null>(null);
   protected readonly categories = signal<string[]>([]);
 
-  /** Il salvataggio è stato rifiutato perché il movimento è cambiato nel frattempo (409 entry_conflict). */
-  protected readonly conflict = signal(false);
+  /**
+   * Il salvataggio è stato rifiutato perché il movimento è cambiato nel frattempo (409 entry_conflict), con la
+   * versione di adesso (null se non si è riusciti a leggerla).
+   */
+  protected readonly conflict = signal<{ current: CurrentVersion | null } | null>(null);
 
   protected readonly ready = signal(false);
   protected readonly loadError = signal('');
@@ -127,6 +130,14 @@ export class EntryFormPage {
     const names = missing.map((id) => item.names[id] ?? '—').join(', ');
     return $localize`:@@entries.form.pendingMissing:Non fanno più parte del gruppo: ${names}:names:. Il movimento è stato riaperto senza di loro: controlla chi ha pagato e la divisione prima di salvare.`;
   });
+  /** «Altri dettagli» (valuta e categoria): chiuso finché non c'è scritto qualcosa di diverso dal solito. */
+  protected readonly moreOpen = signal(false);
+  protected readonly moreHint = computed(() => {
+    const category = this.simpleTransfer() ? '' : this.category().trim();
+    const filled = [this.currency.foreign(), category].filter(Boolean).join(' · ');
+    if (filled) return filled;
+    return this.simpleTransfer() ? $localize`:@@entries.form.more.currency:valuta` : $localize`:@@entries.form.more.all:valuta e categoria`;
+  });
   /** Modalità di divisione, partecipanti e loro quote. */
   protected readonly split = new SplitDraft(this.members, this.totalCents);
 
@@ -147,6 +158,12 @@ export class EntryFormPage {
     groupCurrency: this.session.currency(),
   }));
   protected readonly remainder = computed(() => entryRemainder(this.draft(), this.currency.display()));
+
+  /** Quello che verrebbe salvato adesso, per il confronto in caso di conflitto; null se nel form c'è un errore. */
+  protected readonly mine = computed(() => {
+    const req = this.request();
+    return typeof req === 'string' ? null : req;
+  });
 
   /** Quello che c'era scritto nel form all'apertura (o dopo «Ricarica»): se è cambiato, uscendo si chiede conferma. */
   private readonly opened = signal('');
@@ -242,6 +259,7 @@ export class EntryFormPage {
     this.split.state.set(f.state);
     this.split.mode.set(f.mode);
     this.split.manualShares.set(f.manualShares);
+    this.moreOpen.set(!!this.currency.foreign() || (!this.simpleTransfer() && !!f.category));
   }
 
   protected setAmountText(text: string): void {
@@ -301,7 +319,10 @@ export class EntryFormPage {
     await this.submit(false);
   }
 
-  /** «Sovrascrivi comunque»: ripete il salvataggio senza expectedVersion, così vince questa versione. */
+  /**
+   * «Sovrascrivi comunque»: ripete il salvataggio sopra la versione mostrata nel confronto. Se intanto è cambiata
+   * ancora si torna a scegliere; se non si era riusciti a leggerla vince questa e basta.
+   */
   protected async overwrite(): Promise<void> {
     await this.submit(true);
   }
@@ -314,7 +335,7 @@ export class EntryFormPage {
     this.serverError.set('');
     try {
       const e = await unwrap(this.api.client.GET('/api/entries/{id}', { params: { path: { id } } }));
-      this.conflict.set(false);
+      this.conflict.set(null);
       if (e.deletedAt) {
         this.loadError.set(deletedMessage());
         return;
@@ -330,25 +351,48 @@ export class EntryFormPage {
     }
   }
 
+  /** Corpo della richiesta, o il primo errore del form. */
+  private request(expectedVersion: number | null = null): EntryRequest | string {
+    return buildEntryRequest(this.draft(), {
+      keptCategory: this.original()?.category ?? this.pendingRequest()?.category ?? null,
+      expectedVersion,
+    });
+  }
+
+  /** Il movimento com'è adesso e chi l'ha cambiato per ultimo; null se non si riesce a leggerlo. */
+  private async readCurrent(id: string): Promise<CurrentVersion | null> {
+    const params = { params: { path: { id } } };
+    try {
+      const [entry, history] = await withTimeout(SAVE_TIMEOUT_MS, (signal) =>
+        Promise.all([
+          unwrap(this.api.client.GET('/api/entries/{id}', { ...params, signal })),
+          unwrap(this.api.client.GET('/api/entries/{id}/history', { ...params, signal })).catch(() => []),
+        ]),
+      );
+      return { entry, last: history.at(-1) ?? null };
+    } catch {
+      return null;
+    }
+  }
+
   private async submit(overwrite: boolean): Promise<void> {
     if (this.saving()) return;
     this.touched.set(true);
     this.serverError.set('');
     const id = this.id();
     const pendingId = this.pendingId();
-    const req = buildEntryRequest(this.draft(), {
-      keptCategory: this.original()?.category ?? this.pendingRequest()?.category ?? null,
-      // In modifica: il server rifiuta con 409 se il movimento è cambiato da quando è stato aperto.
-      expectedVersion: id && !overwrite ? (this.original()?.version ?? null) : null,
-    });
+    // In modifica: il server rifiuta con 409 se il movimento è cambiato da quando è stato aperto (o confrontato).
+    const seen = overwrite ? this.conflict()?.current?.entry : this.original();
+    const req = this.request(id ? (seen?.version ?? null) : null);
     if (typeof req === 'string') {
       this.serverError.set(req);
+      if (this.currency.error() || (this.currency.foreign() && !this.currency.rate())) this.moreOpen.set(true);
       return;
     }
     // Gruppo, membro, valuta e nomi di adesso: durante l'attesa si può passare a un'altra pagina o a un altro gruppo.
     const draft = this.saver.prepare(req);
     this.saving.set(true);
-    this.conflict.set(false);
+    this.conflict.set(null);
     try {
       if (id) await this.update(id, req);
       else if (pendingId) await this.updatePending(pendingId, draft.input);
@@ -361,7 +405,7 @@ export class EntryFormPage {
         else this.toasts.error(err);
       }
       // Il form resta com'è: l'utente sceglie se ricaricare o sovrascrivere.
-      else if (err instanceof ApiError && err.status === 409 && err.code === ENTRY_CONFLICT) this.conflict.set(true);
+      else if (err instanceof ApiError && err.status === 409 && err.code === ENTRY_CONFLICT) this.conflict.set({ current: id ? await this.readCurrent(id) : null });
       else this.serverError.set(messageOf(err));
     } finally {
       this.saving.set(false);

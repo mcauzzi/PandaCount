@@ -89,55 +89,62 @@
           }
           <p class="muted small">{{ groupMeta(g) }}</p>
           <div class="admin-group__actions">
-            <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="startRename(g)" i18n="@@admin.group.rename"><app-icon name="edit" /> Rinomina</button>
-            <app-group-currency [group]="g" [client]="client" [disabled]="busy()" (changed)="reload()" />
-            <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="toggleArchive(g)" i18n="@@admin.group.toggleArchive">
-              <app-icon [name]="g.isArchived ? 'restore' : 'archive'" /> {g.isArchived, select, true {Riattiva} other {Archivia}}
-            </button>
             <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="rotate(g)" i18n="@@admin.group.rotate"><app-icon name="refresh" /> Nuovo link</button>
-            <button
-              type="button"
-              class="btn btn--small btn--ghost"
-              [attr.aria-expanded]="members()?.groupId === g.id"
-              [disabled]="busy()"
-              (click)="toggleMembers(g)"
-              i18n="@@admin.group.protectedNames"
-            >
-              <app-icon name="lock" /> Nomi protetti
+            <button type="button" class="btn btn--small btn--ghost admin-group__toggle" [attr.aria-expanded]="expanded().has(g.id)" [attr.aria-controls]="'azioni-' + g.id" (click)="toggleActions(g)" i18n="@@admin.group.more">
+              Altre azioni<span class="visually-hidden"> per {{ g.name }}</span> <app-icon name="chevronDown" />
             </button>
-            <app-admin-history class="contents" [group]="g" [client]="client" (changed)="reload()" />
-            <button type="button" class="btn btn--small btn--danger-ghost admin-group__delete" [disabled]="busy()" (click)="remove(g)" i18n="@@admin.group.delete"><app-icon name="trash" /> Elimina</button>
           </div>
-          @if (members(); as open) {
-            @if (open.groupId === g.id) {
-              <div class="admin-members stack">
-                <h3 class="card__title" i18n="@@admin.members.title">Nomi protetti di «{{ g.name }}»</h3>
-                <ul class="list">
-                  @for (m of open.list; track m.id) {
-                    <li class="list__item">
-                      <span class="list__main">
-                        {{ m.name }}
+          @if (expanded().has(g.id)) {
+            <div class="admin-group__actions" [id]="'azioni-' + g.id">
+              <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="startRename(g)" i18n="@@admin.group.rename"><app-icon name="edit" /> Rinomina</button>
+              <app-group-currency [group]="g" [client]="client" [disabled]="busy()" (changed)="reload()" />
+              <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="toggleArchive(g)" i18n="@@admin.group.toggleArchive">
+                <app-icon [name]="g.isArchived ? 'restore' : 'archive'" /> {g.isArchived, select, true {Riattiva} other {Archivia}}
+              </button>
+              <button
+                type="button"
+                class="btn btn--small btn--ghost"
+                [attr.aria-expanded]="members()?.groupId === g.id"
+                [disabled]="busy()"
+                (click)="toggleMembers(g)"
+                i18n="@@admin.group.protectedNames"
+              >
+                <app-icon name="lock" /> Nomi protetti
+              </button>
+              <app-admin-history class="contents" [group]="g" [client]="client" (changed)="reload()" />
+              <button type="button" class="btn btn--small btn--danger-ghost admin-group__delete" [disabled]="busy()" (click)="remove(g)" i18n="@@admin.group.delete"><app-icon name="trash" /> Elimina</button>
+            </div>
+            @if (members(); as open) {
+              @if (open.groupId === g.id) {
+                <div class="admin-members stack">
+                  <h3 class="card__title" i18n="@@admin.members.title">Nomi protetti di «{{ g.name }}»</h3>
+                  <ul class="list">
+                    @for (m of open.list; track m.id) {
+                      <li class="list__item">
+                        <span class="list__main">
+                          {{ m.name }}
+                          @if (m.keyCount) {
+                            <span class="badge badge--protected"><app-icon name="lock" /> {{ deviceCount(m) }}</span>
+                          } @else {
+                            <span class="badge" i18n="@@admin.members.notProtected">non protetto</span>
+                          }
+                        </span>
                         @if (m.keyCount) {
-                          <span class="badge badge--protected"><app-icon name="lock" /> {{ deviceCount(m) }}</span>
-                        } @else {
-                          <span class="badge" i18n="@@admin.members.notProtected">non protetto</span>
+                          <button type="button" class="btn btn--small btn--danger-ghost" [disabled]="busy()" (click)="resetKeys(g, m)" i18n="@@admin.members.reset">
+                            Azzera la protezione<span class="visually-hidden"> di {{ m.name }}</span>
+                          </button>
                         }
-                      </span>
-                      @if (m.keyCount) {
-                        <button type="button" class="btn btn--small btn--danger-ghost" [disabled]="busy()" (click)="resetKeys(g, m)" i18n="@@admin.members.reset">
-                          Azzera la protezione<span class="visually-hidden"> di {{ m.name }}</span>
-                        </button>
-                      }
-                    </li>
-                  } @empty {
-                    <li class="list__item muted" i18n="@@admin.members.empty">Nessun membro.</li>
-                  }
-                </ul>
-                <p class="muted small" i18n="@@admin.members.help">
-                  Azzerare serve quando un dispositivo è perso o un nome è stato protetto dalla persona sbagliata: il nome torna
-                  libero e si può proteggere di nuovo. Il nuovo link del gruppo, invece, non tocca le protezioni.
-                </p>
-              </div>
+                      </li>
+                    } @empty {
+                      <li class="list__item muted" i18n="@@admin.members.empty">Nessun membro.</li>
+                    }
+                  </ul>
+                  <p class="muted small" i18n="@@admin.members.help">
+                    Azzerare serve quando un dispositivo è perso o un nome è stato protetto dalla persona sbagliata: il nome torna
+                    libero e si può proteggere di nuovo. Il nuovo link del gruppo, invece, non tocca le protezioni.
+                  </p>
+                </div>
+              }
             }
           }
         </li>

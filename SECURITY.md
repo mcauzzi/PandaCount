@@ -87,7 +87,8 @@ niente account, niente cookie.
   arriva al server né nel `Referer`, e l'app lo toglie subito dalla barra. La chiave che contiene non è
   quella di un dispositivo: è monouso, scade dopo 7 giorni, e serve solo a far registrare al dispositivo
   che apre il link una chiave tutta sua. Così ogni dispositivo ha la sua chiave e si revoca da solo, e un
-  link rimasto in una chat non resta valido per sempre.
+  link rimasto in una chat non resta valido per sempre. Il codice QR che lo contiene è disegnato sul
+  dispositivo (`uqr`, senza servizi esterni) e vale quanto il link: chi lo inquadra può usarlo.
 - La prima chiave di un nome la registra chiunque abbia il link del gruppo («primo che arriva», con un lock
   sulla riga del membro: due richieste contemporanee non vincono entrambe). Per aggiungere o togliere
   chiavi, e per creare un link personale, serve una chiave valida di quel membro.

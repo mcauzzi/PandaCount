@@ -191,7 +191,6 @@ test("offline: l'app si apre e mostra movimenti e saldi dell'ultima sincronizzaz
   // ma sono disattivati, con la spiegazione.
   await expect(page.getByRole('link', { name: 'Nuovo movimento' })).toBeVisible();
   await expect(banner).toContainText('Puoi aggiungere movimenti: partono quando torna la rete.');
-  await expect(banner).toContainText('Le altre modifiche si possono fare quando torna la rete.');
   await page.getByText('Cena al rifugio').click();
   await expect(page.getByRole('heading', { name: 'Cena al rifugio' })).toBeVisible();
   await expect(page.locator('.detail__amount')).toHaveText(/90,00/);
@@ -435,11 +434,18 @@ test('offline: i movimenti nuovi restano sul dispositivo, si correggono o si sca
   // Non ancora nei saldi: il saldo resta quello del server, con la differenza in arrivo.
   await expect(page.locator('.summary__amount')).toHaveText(/\+60,00/);
   await expect(pending).toContainText(/il tuo saldo cambierà di \+6,00/);
-  await expect(page.locator('#outbox-banner')).toContainText('1 movimento da inviare');
+  // Un avviso solo: nell'elenco lo dice la sezione «Da inviare», nelle altre pagine la riga «Sei offline».
+  await expect(page.locator('#outbox-banner')).toHaveCount(0);
+  await expect(page.locator('#offline-banner')).not.toContainText('da inviare');
 
   await addFromForm(page, 'Pizza', '12,00');
   await addFromForm(page, 'Da scartare', '5,00');
-  await expect(page.locator('#outbox-banner')).toContainText('3 movimenti da inviare');
+  await page.getByRole('link', { name: 'Saldi', exact: true }).first().click();
+  await expect(page.locator('#offline-banner')).toContainText(
+    '3 movimenti da inviare, non ancora nei saldi.',
+  );
+  await expect(page.locator('#outbox-banner')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Movimenti', exact: true }).first().click();
 
   // Correzione prima dell'invio.
   await pending.getByRole('link', { name: /^Pizza, da inviare/ }).click();
@@ -524,7 +530,11 @@ test('offline: un movimento rifiutato dal server resta visibile con il motivo, s
   await expect(failed).toContainText('non inviato');
   // Il motivo, con il nome al posto dell'id del membro.
   await expect(failed.locator('.pending__error')).toContainText('Carla');
+  // Nelle altre pagine resta l'avviso, che qui ripeterebbe la sezione.
+  await expect(page.locator('#outbox-banner')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Saldi', exact: true }).first().click();
   await expect(page.locator('#outbox-banner')).toContainText('1 movimento non inviato');
+  await page.locator('#outbox-banner').getByRole('link', { name: 'Vedi' }).click();
   expect((await serverEntries(g)).map((e) => e.description)).toEqual(['Spesa giusta']);
 
   // Dopo un riavvio è ancora lì: non si perde e non si reinvia da solo.
