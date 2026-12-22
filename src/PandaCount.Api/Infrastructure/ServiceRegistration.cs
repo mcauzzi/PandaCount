@@ -10,7 +10,7 @@ public static class ServiceRegistration
     {
         services.Configure<AccessOptions>(config.GetSection("Access"));
         services.Configure<AdminOptions>(config.GetSection("Admin"));
-        services.Configure<ExchangeRateOptions>(config.GetSection(ExchangeRateOptions.Section));
+        services.Configure<ExchangeRateOptions>(config.GetSection("ExchangeRates"));
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<FailedAccessLimiter>();
         services.AddSingleton<GroupTokenIndex>();

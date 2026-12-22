@@ -62,7 +62,7 @@ public sealed class ExchangeRateService(
             var found = await frankfurter.GetAsync(currency, quote, day, ct);
             if (found is null) return null;
             // Stessi limiti dei cambi scritti a mano: il form deve poter salvare quello che propone.
-            var value = Math.Round(found.Value, Limits.ExchangeRateDecimals, MidpointRounding.AwayFromZero);
+            var value = Math.Round(found.Rate, Limits.ExchangeRateDecimals, MidpointRounding.AwayFromZero);
             if (value <= 0 || value > Limits.MaxExchangeRate) return null;
             return new ExchangeRate
             {

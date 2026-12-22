@@ -28,33 +28,18 @@ public static class RateLimits
                 if (!http.Request.Path.StartsWithSegments("/api"))
                     return RateLimitPartition.GetNoLimiter("static");
                 var options = http.RequestServices.GetRequiredService<IOptions<AccessOptions>>().Value;
-                return RateLimitPartition.GetFixedWindowLimiter(PartitionKey(http), _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = Math.Max(1, options.RequestsPerMinutePerToken),
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                });
+                return PerMinute(http, options.RequestsPerMinutePerToken);
             });
 
             // Import ed export sono pesanti: limite dedicato per token.
             o.AddPolicy(ImportExport, http =>
             {
                 var options = http.RequestServices.GetRequiredService<IOptions<AccessOptions>>().Value;
-                return RateLimitPartition.GetFixedWindowLimiter(PartitionKey(http), _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = Math.Max(1, options.ImportExportPerMinute),
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                });
+                return PerMinute(http, options.ImportExportPerMinute);
             });
 
             // I cambi possono far partire una chiamata verso l'esterno.
-            o.AddPolicy(ExchangeRates, http => RateLimitPartition.GetFixedWindowLimiter(PartitionKey(http), _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = ExchangeRatesPerMinute,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0,
-            }));
+            o.AddPolicy(ExchangeRates, http => PerMinute(http, ExchangeRatesPerMinute));
 
             o.OnRejected = async (ctx, ct) =>
             {
@@ -83,6 +68,15 @@ public static class RateLimits
         });
         return services;
     }
+
+    /// <summary>Finestra fissa di un minuto per token (o per IP se manca), senza coda.</summary>
+    private static RateLimitPartition<string> PerMinute(HttpContext http, int limit) =>
+        RateLimitPartition.GetFixedWindowLimiter(PartitionKey(http), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = Math.Max(1, limit),
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+        });
 
     /// <summary>Partizione: hash del token (mai il token in chiaro), oppure IP del client.</summary>
     private static string PartitionKey(HttpContext http)
