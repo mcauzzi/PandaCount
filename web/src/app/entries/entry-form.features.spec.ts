@@ -340,38 +340,80 @@ describe('Form movimento: quote «Importi» precompilate in parti uguali', () =>
     expect(ui.shares()).toEqual({ Anna: '10,00' });
   });
 
-  it('dopo una quota scritta a mano le cifre non si toccano più: né col totale, né coi membri, né cambiando modalità', async () => {
+  it('una quota scritta a mano resta ferma e gli altri si dividono il resto, con totale, membri e modalità che cambiano', async () => {
     const { ui } = await setup();
     await ui.setAmount('10');
     await ui.click('Importi');
-    await ui.setShare('Anna', '5');
-    expect(ui.shares()).toEqual({ Anna: '5', Bruno: '3,33', Carla: '3,33' });
-    expect(ui.status()).toContain('Assegnati 1,66 € in più');
+    await ui.setShare('Carla', '5');
+    expect(ui.shares()).toEqual({ Anna: '2,50', Bruno: '2,50', Carla: '5' });
+    expect(ui.status()).toContain('Tutto assegnato');
 
-    await ui.setAmount('30');
-    expect(ui.shares()).toEqual({ Anna: '5', Bruno: '3,33', Carla: '3,33' });
+    await ui.setAmount('30,01');
+    expect(ui.shares()).toEqual({ Anna: '12,51', Bruno: '12,50', Carla: '5' });
 
+    await ui.toggle('Bruno', false);
+    expect(ui.shares()).toEqual({ Anna: '25,01', Carla: '5' });
     await ui.toggle('Carla', false);
-    expect(ui.shares()).toEqual({ Anna: '5', Bruno: '3,33' });
-    // Chi rientra ritrova la cifra che aveva: nessun ricalcolo.
+    expect(ui.shares()).toEqual({ Anna: '30,01' });
+    // Chi rientra ritrova la cifra scritta a mano.
     await ui.toggle('Carla', true);
-    expect(ui.shares()).toEqual({ Anna: '5', Bruno: '3,33', Carla: '3,33' });
+    expect(ui.shares()).toEqual({ Anna: '25,01', Carla: '5' });
 
     await ui.click('In parti uguali');
+    await ui.setAmount('20');
     await ui.click('Importi');
-    expect(ui.shares()).toEqual({ Anna: '5', Bruno: '3,33', Carla: '3,33' });
-    await ui.click('Quote');
-    await ui.click('Importi');
-    expect(ui.shares()).toEqual({ Anna: '5', Bruno: '3,33', Carla: '3,33' });
+    expect(ui.shares()).toEqual({ Anna: '15,00', Carla: '5' });
   });
 
-  it('vale come modifica a mano anche svuotare un campo', async () => {
+  it('quote a mano oltre il totale: gli altri a zero e il riepilogo dice di quanto', async () => {
+    const { ui, posts } = await setup();
+    await ui.setDescription('Pizza');
+    await ui.setAmount('10');
+    await ui.click('Importi');
+    await ui.setShare('Anna', '12');
+    expect(ui.shares()).toEqual({ Anna: '12', Bruno: '0,00', Carla: '0,00' });
+    expect(ui.status()).toContain('Assegnati 2,00 € in più');
+    await ui.submit();
+    expect(posts).toHaveLength(0);
+  });
+
+  it('una cifra non valida non fa saltare le altre', async () => {
     const { ui } = await setup();
     await ui.setAmount('10');
     await ui.click('Importi');
+    await ui.setShare('Anna', '4');
+    await ui.setShare('Anna', '4x');
+    expect(ui.shares()).toEqual({ Anna: '4x', Bruno: '3,00', Carla: '3,00' });
+  });
+
+  it('tutte le quote scritte a mano: nessuna si ricalcola', async () => {
+    const { ui } = await setup();
+    await ui.setAmount('10');
+    await ui.click('Importi');
+    for (const [name, v] of [['Anna', '5'], ['Bruno', '3'], ['Carla', '1']]) await ui.setShare(name, v);
+    expect(ui.shares()).toEqual({ Anna: '5', Bruno: '3', Carla: '1' });
+    expect(ui.status()).toContain('Da assegnare: 1,00');
+  });
+
+  it('un campo svuotato torna automatico: resta vuoto finché ci si sta scrivendo, con la cifra nel segnaposto', async () => {
+    const { ui, posts } = await setup();
+    await ui.setDescription('Pizza');
+    await ui.setAmount('10');
+    await ui.click('Importi');
+    await ui.setShare('Bruno', '4');
     await ui.setShare('Bruno', '');
-    await ui.setAmount('40');
     expect(ui.shares()).toEqual({ Anna: '3,34', Bruno: '', Carla: '3,33' });
+    expect(ui.share('Bruno')?.placeholder).toBe('3,33');
+    expect(ui.status()).toContain('Tutto assegnato');
+    ui.share('Bruno')?.dispatchEvent(new Event('blur'));
+    await ui.settle();
+    expect(ui.shares()).toEqual({ Anna: '3,34', Bruno: '3,33', Carla: '3,33' });
+    expect(ui.has('Dividi in parti uguali')).toBe(false);
+
+    // Salvando senza uscire dal campo vale la cifra del segnaposto.
+    await ui.setShare('Bruno', '');
+    await ui.submit();
+    expect(posts[0].body.shares.map((s) => s.amountCents)).toEqual([334, 333, 333]);
   });
 
   it('senza modifiche a mano, uscire e rientrare in «Importi» ricalcola con il totale e i membri di adesso', async () => {
@@ -450,16 +492,15 @@ describe('Form movimento: quote «Importi» precompilate in parti uguali', () =>
     expect(ui.mode()).toBe('Importi');
     expect(ui.shares()).toEqual({ Anna: '7,00', Bruno: '3,00' });
 
-    // Né il totale, né i membri, né il giro di modalità li ricalcolano.
+    // Né il totale né il giro di modalità li ricalcolano; chi si aggiunge prende il resto.
     await ui.setAmount('12');
     expect(ui.shares()).toEqual({ Anna: '7,00', Bruno: '3,00' });
     await ui.toggle('Carla', true);
-    expect(ui.shares()).toEqual({ Anna: '7,00', Bruno: '3,00', Carla: '' });
+    expect(ui.shares()).toEqual({ Anna: '7,00', Bruno: '3,00', Carla: '2,00' });
     await ui.click('In parti uguali');
     await ui.click('Importi');
-    expect(ui.shares()).toEqual({ Anna: '7,00', Bruno: '3,00', Carla: '' });
+    expect(ui.shares()).toEqual({ Anna: '7,00', Bruno: '3,00', Carla: '2,00' });
 
-    await ui.setShare('Carla', '2');
     await ui.submit();
     expect(puts[0].body.shares).toEqual([
       { memberId: A, amountCents: 700 },

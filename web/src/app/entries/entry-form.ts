@@ -268,9 +268,7 @@ export class EntryFormPage {
     this.paidById.set(f.paidById);
     this.multiTransfer.set(f.multiTransfer);
     this.transferTo.set(f.transferTo);
-    this.split.state.set(f.state);
-    this.split.mode.set(f.mode);
-    this.split.manualShares.set(f.manualShares);
+    this.split.fill(f);
     this.moreOpen.set(!!f.category);
   }
 
@@ -281,7 +279,7 @@ export class EntryFormPage {
 
   protected setAmountText(text: string): void {
     this.amountText.set(text);
-    this.split.prefillExact();
+    this.split.fillRest();
   }
 
   protected payerLabel(): string {

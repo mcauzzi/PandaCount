@@ -191,6 +191,11 @@
   text-align: end;
 }
 
+/* Quota calcolata dall'app, non scritta a mano. */
+.input--amount.is-auto {
+  color: var(--color-text-muted);
+}
+
 .input--small {
   inline-size: 7.5rem;
   flex: none;

@@ -398,9 +398,10 @@ senza `expectedVersion`, di due richieste arrivate nello stesso istante ne passa
 
 - **Quote «Importi».** Passando alla modalità «Importi» i campi delle quote non partono vuoti: contengono già la
   divisione in parti uguali del totale tra le persone selezionate, con gli stessi centesimi (e lo stesso
-  resto) di «In parti uguali». Finché non scrivi una quota a mano, le cifre seguono il totale e le persone
-  selezionate; dalla prima quota scritta a mano non vengono più toccate. «Dividi in parti uguali» le
-  ricalcola da capo.
+  resto) di «In parti uguali». Le quote scritte a mano restano ferme e quello che manca al totale si divide in
+  parti uguali tra gli altri selezionati, a ogni modifica: in una cena da 100 € con 18 € a Carla, gli altri tre si
+  dividono 82 €. Un campo svuotato torna automatico. In un movimento già salvato a importi tutte le quote valgono
+  come scritte a mano. «Dividi in parti uguali» le ricalcola da capo.
 - **Modifica.** Un movimento si riapre nella modalità di divisione con cui è stato salvato, con i pesi di «Quote» o gli
   importi scritti. Per quelli importati o salvati prima che la modalità fosse registrata, l'app la ricava dalle quote.
 - **Rimborso.** Chi dà e chi riceve sono sempre due persone diverse: scegliendo in «Da» chi era in «A» i due si

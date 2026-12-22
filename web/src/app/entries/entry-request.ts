@@ -9,10 +9,11 @@ import { type SplitMember, type SplitMode, type SplitPreview, previewSplit } fro
 
 export type EntryRequest = Schemas['EntryRequest'];
 
-/** Stato di un membro nella divisione: incluso, quota scritta (modalità «Importi») e numero di quote. */
+/** Stato di un membro nella divisione: incluso, quota (modalità «Importi»; `manual`: scritta a mano) e numero di quote. */
 export interface ParticipantState {
   on: boolean;
   amount: string;
+  manual?: boolean;
   weight: number;
 }
 

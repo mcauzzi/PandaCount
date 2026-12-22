@@ -599,6 +599,7 @@
     "entries.split.selected": "{$INTERPOLATION} di {$INTERPOLATION_1} selezionati",
     "entries.split.weights.decrease.ariaLabel": "Una quota in meno",
     "entries.split.weights.increase.ariaLabel": "Una quota in più",
+    "entries.split.exactHint": "Scrivi la cifra di chi ha una quota sua: il resto si divide tra gli altri. Un campo svuotato torna automatico.",
     "entries.split.resetExact": "Dividi in parti uguali",
     "entries.split.mode.equal": "In parti uguali",
     "entries.split.mode.exact": "Importi",

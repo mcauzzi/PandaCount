@@ -16,10 +16,12 @@ export class SplitDraft {
   readonly mode = signal<SplitMode>('equal');
   readonly state = signal<ParticipantsState>({});
   /**
-   * L'utente ha scritto a mano almeno una quota in modalità «Importi» (o il movimento salvato era già a importi
-   * esatti): da quel momento le quote non si ricalcolano più da sole.
+   * Campo «Importi» appena svuotato e ancora attivo: la sua quota è già di nuovo automatica, ma il campo resta
+   * vuoto (la cifra è nel segnaposto) finché non se ne esce, per non riempirsi mentre si sta scrivendo.
    */
-  readonly manualShares = signal(false);
+  readonly emptied = signal<string | null>(null);
+  /** Almeno uno dei selezionati ha una quota scritta a mano in modalità «Importi». */
+  readonly manualShares = computed(() => this.members().some((m) => this.state()[m.id]?.on && this.state()[m.id].manual));
 
   readonly orderedMembers = computed(() => serverOrder(this.members()));
   readonly includedCount = computed(() => this.members().filter((m) => this.state()[m.id]?.on).length);
@@ -31,46 +33,61 @@ export class SplitDraft {
     private readonly totalCents: Signal<number | null>,
   ) {}
 
+  /** Il form aperto su un movimento salvato: con `manualShares` le sue quote valgono come scritte a mano. */
+  fill(f: { mode: SplitMode; state: ParticipantsState; manualShares: boolean }): void {
+    this.emptied.set(null);
+    this.state.set(Object.fromEntries(Object.entries(f.state).map(([id, p]) => [id, { ...p, manual: f.manualShares && p.on }])));
+    this.mode.set(f.mode);
+  }
+
   setMode(mode: SplitMode): void {
     this.mode.set(mode);
-    this.prefillExact();
+    this.fillRest();
   }
 
   /**
-   * Modalità «Importi»: finché nessuna quota è stata scritta a mano i campi mostrano la divisione in parti
-   * uguali del totale tra i selezionati, con lo stesso calcolo e lo stesso resto di «In parti uguali»
-   * (previewSplit: ordine del server). Si richiama entrando nella modalità e quando cambiano il totale o i
-   * selezionati; dopo la prima modifica a mano non tocca più nulla.
+   * Modalità «Importi»: le quote scritte a mano restano ferme e quello che manca al totale si divide in parti uguali
+   * tra gli altri selezionati, con lo stesso calcolo e lo stesso resto di «In parti uguali» (previewSplit: ordine
+   * del server). Si richiama entrando nella modalità e quando cambiano totale, selezionati o quote. Se le quote a
+   * mano superano il totale gli altri vanno a zero, e il riepilogo del form dice di quanto.
    */
-  prefillExact(): void {
-    if (this.mode() !== 'exact' || this.manualShares()) return;
-    const total = this.totalCents();
+  fillRest(): void {
+    if (this.mode() !== 'exact') return;
     const st = this.state();
     const included = this.members().filter((m) => st[m.id]?.on);
-    const lines = total && included.length ? previewSplit('equal', total, included).lines : [];
+    const fixed = included.filter((m) => st[m.id].manual).map((m) => parseCents(st[m.id].amount));
+    // Una cifra scritta a metà («12,»): si aspetta che sia valida, senza far saltare le altre.
+    if (fixed.includes(null)) return;
+    const total = this.totalCents();
+    const rest = Math.max(0, (total ?? 0) - fixed.reduce<number>((sum, c) => sum + (c ?? 0), 0));
+    const lines = total ? previewSplit('equal', rest, included.filter((m) => !st[m.id].manual)).lines : [];
     const amounts = new Map(lines.map((l) => [l.memberId, centsToInput(l.amountCents)]));
-    this.state.set(Object.fromEntries(Object.entries(st).map(([id, p]) => [id, { ...p, amount: amounts.get(id) ?? '' }])));
+    this.state.set(Object.fromEntries(Object.entries(st).map(([id, p]) => [id, p.manual ? p : { ...p, amount: amounts.get(id) ?? '' }])));
   }
 
-  /** «Dividi in parti uguali»: butta le quote scritte a mano e torna alla precompilazione automatica. */
+  /** «Dividi in parti uguali»: butta le quote scritte a mano e torna a dividere tutto il totale. */
   resetExact(): void {
-    this.manualShares.set(false);
-    this.prefillExact();
+    this.emptied.set(null);
+    this.state.update((s) => Object.fromEntries(Object.entries(s).map(([id, p]) => [id, { ...p, manual: false }])));
+    this.fillRest();
   }
 
   toggle(memberId: string, on: boolean): void {
     this.state.update((s) => ({ ...s, [memberId]: { ...(s[memberId] ?? { amount: '', weight: 1 }), on } }));
-    this.prefillExact();
+    this.fillRest();
   }
 
   setAll(on: boolean): void {
     this.state.update((s) => Object.fromEntries(this.members().map((m) => [m.id, { ...(s[m.id] ?? { amount: '', weight: 1 }), on }])));
-    this.prefillExact();
+    this.fillRest();
   }
 
+  /** Quota scritta a mano; un campo svuotato torna automatico. */
   setAmount(memberId: string, amount: string): void {
-    this.manualShares.set(true);
-    this.state.update((s) => ({ ...s, [memberId]: { ...s[memberId], amount } }));
+    const manual = amount.trim() !== '';
+    this.emptied.set(manual ? null : memberId);
+    this.state.update((s) => ({ ...s, [memberId]: { ...s[memberId], amount, manual } }));
+    this.fillRest();
   }
 
   setWeight(memberId: string, weight: number): void {
@@ -115,12 +132,14 @@ export class SplitDraft {
                 @case ('exact') {
                   <input
                     class="input input--small input--amount"
+                    [class.is-auto]="!p.manual"
                     inputmode="decimal"
                     autocomplete="off"
-                    placeholder="0,00"
+                    [placeholder]="p.amount || '0,00'"
                     [attr.aria-label]="shareLabel(m.name)"
-                    [value]="p.amount"
+                    [value]="split().emptied() === m.id ? '' : p.amount"
                     (input)="split().setAmount(m.id, value($event))"
+                    (blur)="split().emptied.set(null)"
                     [attr.aria-invalid]="p.amount !== '' && parse(p.amount) === null"
                   />
                 }
@@ -146,8 +165,11 @@ export class SplitDraft {
           </li>
         }
       </ul>
-      @if (split().mode() === 'exact' && split().manualShares()) {
-        <button type="button" class="btn btn--small btn--ghost" (click)="split().resetExact()" i18n="@@entries.split.resetExact">Dividi in parti uguali</button>
+      @if (split().mode() === 'exact') {
+        <p class="muted small" i18n="@@entries.split.exactHint">Scrivi la cifra di chi ha una quota sua: il resto si divide tra gli altri. Un campo svuotato torna automatico.</p>
+        @if (split().manualShares()) {
+          <button type="button" class="btn btn--small btn--ghost" (click)="split().resetExact()" i18n="@@entries.split.resetExact">Dividi in parti uguali</button>
+        }
       }
     </fieldset>
   `,

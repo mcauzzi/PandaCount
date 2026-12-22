@@ -67,7 +67,7 @@ const byName = (e: Entry, pick: (s: Share) => number | null) =>
 
 const quota = (page: Page, name: string) => page.getByLabel(`Quota di ${name}`);
 
-test('«Importi»: le quote partono dalla divisione in parti uguali e seguono totale e membri finché non le tocchi', async ({
+test('«Importi»: le quote partono dalla divisione in parti uguali e chi ha una cifra sua lascia il resto agli altri', async ({
   page,
 }) => {
   const g = await newGroup(`Quote ${Date.now()}`, ['Anna', 'Bruno', 'Carla']);
@@ -95,8 +95,9 @@ test('«Importi»: le quote partono dalla divisione in parti uguali e seguono to
   await expect(quota(page, 'Bruno')).toHaveValue('10,00');
   await expect(quota(page, 'Carla')).toHaveCount(0);
 
-  // Dalla prima quota scritta a mano le cifre non si toccano più.
+  // Una quota scritta a mano resta ferma: il resto va agli altri, anche se cambia il totale.
   await quota(page, 'Anna').fill('12');
+  await expect(quota(page, 'Bruno')).toHaveValue('8,00');
   await page.getByLabel(/Importo/).fill('22');
   await expect(quota(page, 'Anna')).toHaveValue('12');
   await expect(quota(page, 'Bruno')).toHaveValue('10,00');
