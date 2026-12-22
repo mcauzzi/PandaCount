@@ -27,6 +27,8 @@ export class CurrencyDraft {
   /** Valute estere già usate nel gruppo con l'ultimo cambio (GET /api/entries/currencies). */
   private readonly used = signal<Schemas['EntryCurrencyDto'][]>([]);
   private readonly origin = signal<RateOrigin>({ from: 'none' });
+  /** Valuta estera e cambio del movimento che si modifica. */
+  private saved: { currency: string; rateText: string } | null = null;
   /** Si sta chiedendo il cambio di riferimento. */
   readonly searching = signal(false);
   /** Cresce a ogni ricerca o quando il cambio non va più toccato: la risposta di una ricerca superata si ignora. */
@@ -72,12 +74,21 @@ export class CurrencyDraft {
     this.text.set(text);
     this.rateText.set(rateText);
     this.origin.set({ from: rateText ? 'saved' : 'none' });
+    const currency = this.foreign();
+    this.saved = currency && rateText ? { currency, rateText } : null;
   }
 
   setCurrency(text: string): void {
     const before = this.foreign();
     this.text.set(text);
     if (this.foreign() === before || (this.origin().from === 'typed' && this.rateText() !== '')) return;
+    if (this.saved && this.foreign() === this.saved.currency) {
+      // Tornando alla valuta del movimento torna anche il suo cambio.
+      this.keepRate();
+      this.rateText.set(this.saved.rateText);
+      this.origin.set({ from: 'saved' });
+      return;
+    }
     this.fillUsed();
     void this.fillReference();
   }

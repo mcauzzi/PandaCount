@@ -2,6 +2,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { computed, signal } from '@angular/core';
 import { Router, provideRouter } from '@angular/router';
 import { type AuditEvent, type Entry, GroupApi, type Member, type Schemas } from '../core/http/api';
+import { Connectivity } from '../core/http/connectivity';
 import { GroupSession } from '../core/group/session';
 import { Outbox } from '../core/offline/outbox';
 import type { PendingEntry } from '../core/offline/outbox-store';
@@ -64,7 +65,7 @@ interface Options {
   entry?: Entry;
   currencies?: Schemas['EntryCurrencyDto'][];
   /** Cambio di riferimento dal server (default: non disponibile). */
-  reference?: (currency: string, date: string) => Partial<Schemas['ExchangeRateDto']> | Promise<Partial<Schemas['ExchangeRateDto']>>;
+  reference?: (currency: string, date: string, signal?: AbortSignal) => Partial<Schemas['ExchangeRateDto']> | Promise<Partial<Schemas['ExchangeRateDto']>>;
   /** Risposta al movimento nuovo (default: creato). */
   post?: () => Reply | Promise<Reply>;
 }
@@ -96,12 +97,12 @@ async function setup(options: Options = {}) {
   const rateCalls: string[] = [];
   const api = {
     client: {
-      GET: async (path: string, init?: { params?: { query?: { currency: string; date: string } } }) => {
+      GET: async (path: string, init?: { params?: { query?: { currency: string; date: string } }; signal?: AbortSignal }) => {
         gets.push(path);
         if (path === '/api/exchange-rates') {
           const { currency, date } = init!.params!.query!;
           rateCalls.push(`${currency} ${date}`);
-          return ok({ currency, exchangeRate: null, rateDate: null, ...(await options.reference?.(currency, date)) });
+          return ok({ currency, exchangeRate: null, rateDate: null, ...(await options.reference?.(currency, date, init?.signal)) });
         }
         if (path === '/api/entries/currencies') return Promise.resolve(ok(options.currencies ?? []));
         if (path === '/api/entries/{id}') return Promise.resolve(server.down ? { error: {}, response: new Response(null, { status: 500 }) } : ok(server.entry));
@@ -935,6 +936,31 @@ describe('Form movimento: valuta estera', () => {
       expect(rateCalls).toEqual([]);
       await ui.setCurrency('GBP');
       expect(ui.rate?.value).toBe('0,815');
+      // Valuta cambiata per sbaglio: tornando a quella del movimento torna il suo cambio, non quello di riferimento.
+      await ui.setCurrency('EUR');
+      await ui.setCurrency('USD');
+      expect(ui.rate?.value).toBe('0,9225');
+      expect(rateCalls).toEqual(['GBP 2026-12-15']);
+    });
+
+    it('un cambio che non arriva non mette l\'app offline: dopo un po\' si smette di aspettarlo', async () => {
+      const { fixture, ui } = await setup({
+        // Una richiesta interrotta vale come rete assente (connectivityMiddleware).
+        reference: (_c, _d, signal) => new Promise(() => signal?.addEventListener('abort', () => TestBed.inject(Connectivity).failed())),
+      });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        ui.currency!.value = 'USD';
+        ui.currency!.dispatchEvent(new Event('change'));
+        fixture.detectChanges();
+        expect(ui.text()).toContain('Cerco il cambio del giorno');
+        await vi.advanceTimersByTimeAsync(8_000);
+        fixture.detectChanges();
+        expect(ui.text()).not.toContain('Cerco il cambio del giorno');
+        expect(TestBed.inject(Connectivity).offline()).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

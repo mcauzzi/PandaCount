@@ -104,7 +104,10 @@ export class EntryFormPage {
   protected readonly currency = new CurrencyDraft(this.session.currency, this.date, async (currency, date) => {
     // Senza rete non si prova: resta l'ultimo cambio usato.
     if (this.offline()) return null;
-    return withTimeout(RATE_TIMEOUT_MS, (signal) => unwrap(this.api.client.GET('/api/exchange-rates', { params: { query: { currency, date } }, signal })));
+    // Oltre l'attesa si lascia perdere senza interrompere la richiesta (withTimeout): varrebbe come rete assente e
+    // metterebbe offline tutta l'app per un suggerimento.
+    const giveUp = new Promise<null>((resolve) => setTimeout(() => resolve(null), RATE_TIMEOUT_MS));
+    return Promise.race([unwrap(this.api.client.GET('/api/exchange-rates', { params: { query: { currency, date } } })), giveUp]);
   });
   /** Totale nella valuta del gruppo come lo calcolerà il server; null se non c'è valuta estera o manca un dato. */
   protected readonly convertedCents = computed(() => {

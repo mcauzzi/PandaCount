@@ -100,7 +100,9 @@ numero JSON: ha al massimo 15 cifre significative, quindi il giro client → ser
 Il cambio nel form ha un'origine (`CurrencyDraft` in `entries/currency-fields.ts`): salvato con il movimento, scritto a
 mano, ultimo usato nel gruppo o di riferimento (`GET /api/exchange-rates`). Il form sostituisce da solo soltanto gli
 ultimi due, e ignora le risposte arrivate dopo che valuta, data o cambio sono cambiati o che si è premuto «Aggiungi»: si
-salva sempre il cambio che si vede. Le valute da scegliere sono in `core/domain/currency-list.ts`.
+salva sempre il cambio che si vede. In modifica, cambiando valuta e tornando a quella del movimento torna il suo cambio.
+La richiesta non si interrompe mai: dopo 8 secondi si smette solo di aspettarla, perché un'interruzione vale come rete
+assente per tutta l'app. Le valute da scegliere sono in `core/domain/currency-list.ts`.
 
 I movimenti senza `version` né campi della valuta si leggono come movimenti nella valuta del gruppo.
 
