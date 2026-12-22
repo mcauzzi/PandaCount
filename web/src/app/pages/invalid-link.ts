@@ -4,16 +4,18 @@ import { DeviceGroups } from '../core/group/device-groups';
 import { GroupSession } from '../core/group/session';
 import { saveBlob } from '../core/http/download';
 import { Outbox } from '../core/offline/outbox';
+import { hasMemberKey, memberKeyLostWarning } from '../core/group/member-keys';
 import { pendingAsImportRows, pendingLostWarning } from '../core/offline/pending-entry';
 import { Confirm } from '../core/ui/ui';
 import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
+import { PasteLink } from '../shared/paste-link';
 
 /** 401 su un gruppo salvato: il link è stato revocato (rotazione) o il gruppo cancellato. */
 @Component({
   selector: 'app-invalid-link',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Logo, Icon, RouterLink],
+  imports: [Logo, Icon, PasteLink, RouterLink],
   template: `
     <main class="center-page">
       <div class="hero"><app-logo /></div>
@@ -22,8 +24,9 @@ import { Logo } from '../shared/logo';
         @if (group(); as g) {
           <p i18n="@@invalidLink.text">
             Il link salvato per <strong>{{ g.name }}</strong> non funziona più: forse è stato rigenerato o il gruppo è stato
-            eliminato. Chiedi il link nuovo a chi gestisce il gruppo e aprilo su questo dispositivo.
+            eliminato. Chiedi il link nuovo a chi gestisce il gruppo e aprilo su questo dispositivo, oppure incollalo qui.
           </p>
+          <app-paste-link />
           @if (pending().length; as n) {
             <div class="banner banner--warning" role="note" data-testid="invalid-link-pending">
               <app-icon name="alert" />
@@ -36,7 +39,7 @@ import { Logo } from '../shared/logo';
               <app-icon name="download" /> Scarica i movimenti non inviati
             </button>
           }
-          <button type="button" class="btn btn--danger" (click)="remove(g.groupId, g.name)" i18n="@@invalidLink.remove">
+          <button type="button" class="btn btn--danger-ghost" (click)="remove(g.groupId, g.name)" i18n="@@invalidLink.remove">
             <app-icon name="trash" /> Rimuovi «{{ g.name }}» dal dispositivo
           </button>
         } @else {
@@ -58,7 +61,10 @@ import { Logo } from '../shared/logo';
           </ul>
         </section>
       }
-      <div class="center-page__footer"><a class="link-muted" routerLink="/" i18n="@@invalidLink.backHome">Torna all'inizio</a></div>
+      <!-- Con un gruppo non valido l'inizio riporterebbe qui. -->
+      @if (!group()) {
+        <div class="center-page__footer"><a class="link-muted" routerLink="/" i18n="@@invalidLink.backHome">Torna all'inizio</a></div>
+      }
     </main>
   `,
 })
@@ -81,10 +87,11 @@ export class InvalidLinkPage {
 
   protected async remove(groupId: string, name: string): Promise<void> {
     const n = this.pending().length;
-    if (n) {
+    const keyed = hasMemberKey(this.group());
+    if (n || keyed) {
       const ok = await this.confirm.ask({
         title: $localize`:@@invalidLink.removeConfirm.title:Rimuovere «${name}:name:» dal dispositivo?`,
-        message: pendingLostWarning(n),
+        message: [n ? pendingLostWarning(n) : '', keyed ? memberKeyLostWarning() : ''].filter(Boolean).join(' '),
         confirmLabel: $localize`:@@group.remove.confirmLabel:Rimuovi`,
         danger: true,
       });

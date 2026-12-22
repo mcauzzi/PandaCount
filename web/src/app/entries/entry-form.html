@@ -1,4 +1,4 @@
-<a class="back" [routerLink]="id() ? ['/movimenti', id()] : '/movimenti'" i18n="@@entries.form.back"><app-icon name="chevronLeft" /> Annulla</a>
+<a class="back" [routerLink]="id() ? ['/movimenti', id()] : backTo()" i18n="@@entries.form.back"><app-icon name="chevronLeft" /> Annulla</a>
 <h1 class="page__title">{{ pageTitle() }}</h1>
 
 @if (session.readOnly()) {
@@ -77,7 +77,10 @@
     <div class="grid-2">
       <label class="field">
         <span class="field__label">{{ payerLabel() }}</span>
-        <select class="input" [value]="paidById()" (change)="setPayer(value($event))">
+        <select class="input" [value]="paidById()" (change)="setPayer(value($event))" [attr.aria-invalid]="touched() && !paidById()">
+          @if (!paidById()) {
+            <option value="" disabled selected i18n="@@entries.form.choose">Scegli…</option>
+          }
           @for (m of members(); track m.id) {
             <option [value]="m.id" [selected]="m.id === paidById()">{{ m.name }}{{ m.id === session.memberId() ? youSuffix : '' }}</option>
           }

@@ -19,6 +19,16 @@ export function generateMemberKey(random: Pick<Crypto, 'getRandomValues'> = cryp
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+/** Questo dispositivo ha la chiave di almeno un nome protetto del gruppo: rimuovendo il gruppo si perde. */
+export function hasMemberKey(group: Pick<SavedGroup, 'memberKeys'> | null): boolean {
+  return Object.keys(group?.memberKeys ?? {}).length > 0;
+}
+
+/** Avviso prima di togliere dal dispositivo un gruppo di cui si ha la chiave di un nome protetto. */
+export function memberKeyLostWarning(): string {
+  return $localize`:@@core.group.memberKeyLost:Si perde anche la chiave del tuo nome protetto: per usarlo di nuovo qui servirà il link personale da un altro tuo dispositivo, oppure l'amministrazione dovrà azzerare la protezione.`;
+}
+
 /** Un nome protetto si può scegliere in "Chi sei?" solo se questo dispositivo ne ha la chiave. */
 export function canUseMember(group: Pick<SavedGroup, 'memberKeys'> | null, member: { id: string; isProtected?: boolean }): boolean {
   return !member.isProtected || memberKeyOf(group, member.id) !== null;

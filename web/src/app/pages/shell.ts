@@ -53,7 +53,10 @@ import { DateTimePipe } from '../shared/pipes';
               </li>
             }
           </ul>
-          <p class="menu__hint" i18n="@@shell.menu.hint">Per aggiungere un gruppo apri il suo link su questo dispositivo.</p>
+          <a class="menu__item menu__item--add" routerLink="/aggiungi-gruppo" (click)="menu.hidePopover()">
+            <app-icon name="plus" />
+            <span class="menu__item-name" i18n="@@shell.menu.add">Aggiungi un gruppo</span>
+          </a>
         </div>
 
         <nav class="topnav" aria-label="Sezioni" i18n-aria-label="@@shell.nav.ariaLabel">

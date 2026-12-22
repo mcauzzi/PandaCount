@@ -249,6 +249,14 @@
   color: var(--color-text-muted);
 }
 
+.empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}
+
 .empty-inline {
   display: flex;
   align-items: center;
@@ -816,6 +824,13 @@
   justify-content: space-between;
   gap: var(--space-3);
   inline-size: 100%;
+}
+
+.settlement__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
 
 .settlement + .settlement {

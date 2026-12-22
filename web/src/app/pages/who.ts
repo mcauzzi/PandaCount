@@ -59,7 +59,12 @@ import { NameProtection } from '../shared/name-protection';
         <p class="muted small" i18n="@@who.protectedHint">I nomi con il lucchetto sono protetti: si scelgono solo dai dispositivi che ne hanno la chiave.</p>
       }
     } @else if (session.me()) {
-      <p class="card muted" i18n="@@who.noMembers">Il gruppo non ha ancora membri. Aggiungi il tuo nome, oppure importa i movimenti da Tricount.</p>
+      <div class="card stack">
+        <p class="muted" i18n="@@who.noMembers">Il gruppo non ha ancora membri. Aggiungi il tuo nome, oppure importa i movimenti da Tricount: i nomi arrivano da lì.</p>
+        @if (!session.readOnly()) {
+          <a class="btn btn--ghost" routerLink="/importa" i18n="@@who.import"><app-icon name="upload" /> Importa da Tricount</a>
+        }
+      </div>
     }
 
     @if (!session.readOnly()) {

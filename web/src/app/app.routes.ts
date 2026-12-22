@@ -30,10 +30,13 @@ const requireGroup: CanActivateFn = async () => {
   return devices.active()?.invalid ? router.parseUrl('/link-non-valido') : true;
 };
 
-/** Alla prima visita di un gruppo si risponde a "Chi sei?". */
+/**
+ * Alla prima visita di un gruppo si risponde a "Chi sei?". L'importazione si apre anche prima: in un gruppo
+ * vuoto è lei a portare i nomi tra cui scegliere.
+ */
 const requireWho: CanActivateChildFn = (_route, state) => {
   const group = inject(DeviceGroups).active();
-  if (group && !group.whoChosen && !state.url.startsWith('/chi-sei')) {
+  if (group && !group.whoChosen && !state.url.startsWith('/chi-sei') && !state.url.startsWith('/importa')) {
     return inject(Router).parseUrl('/chi-sei');
   }
   return true;
@@ -53,6 +56,11 @@ export const routes: Routes = [
     path: 'link-non-valido',
     title: () => $localize`:@@app.title.invalidLink:Link non valido · PandaCount`,
     loadComponent: () => import('./pages/invalid-link').then((m) => m.InvalidLinkPage),
+  },
+  {
+    path: 'aggiungi-gruppo',
+    title: () => $localize`:@@app.title.addGroup:Aggiungi un gruppo · PandaCount`,
+    loadComponent: () => import('./pages/add-group').then((m) => m.AddGroupPage),
   },
   { path: 'admin', title: () => $localize`:@@app.title.admin:Amministrazione · PandaCount`, loadComponent: () => import('./admin/admin').then((m) => m.AdminPage) },
   {

@@ -26,7 +26,8 @@ Serve HTTPS (o `localhost`): senza, il browser non attiva il service worker.
   schermata Home»).
 - **iPhone e iPad**: apri il link in Safari, tocca **Condividi**, poi **Aggiungi alla schermata Home**.
   L'app installata non vede i dati di Safari: al primo avvio incolla il link del gruppo nella pagina di
-  benvenuto («Incolla il link del gruppo»).
+  benvenuto («Incolla il link del gruppo»). Gli altri gruppi si aggiungono dal nome del gruppo in alto →
+  «Aggiungi un gruppo»; se il link viene rigenerato, quello nuovo si incolla nella pagina «Link non valido».
 - **Desktop (Chrome, Edge)**: icona di installazione nella barra degli indirizzi, oppure il pulsante
   **Installa** nel riquadro. Firefox e Safari su Mac non installano il sito come app (Safari: File →
   «Aggiungi al Dock»), ma l'uso offline funziona lo stesso.
@@ -56,9 +57,9 @@ Angular non la gestisce): si invia alla prossima apertura.
 Se il server rifiuta un movimento (es. una persona eliminata nel frattempo, gruppo archiviato, valuta del
 gruppo cambiata, nome protetto senza la chiave su questo dispositivo) gli altri partono lo stesso; quello
 rifiutato resta in «Da inviare» con il motivo e i pulsanti **Correggi**, **Riprova** (per la valuta:
-**Invia così**) e **Scarta**. Nulla viene eliminato senza chiedere: con il link revocato i movimenti aspettano
+**Invia così**; per un nome protetto altrove: **Invia come** il nome che si usa adesso) e **Scarta**. Nulla viene eliminato senza chiedere: con il link revocato i movimenti aspettano
 un link nuovo e la pagina «Link non valido» li segnala e permette di scaricarli (JSON nel formato
-dell'importazione); togliere il gruppo dal dispositivo avvisa prima che andranno persi.
+dell'importazione); togliere il gruppo dal dispositivo avvisa prima che andranno persi, come la chiave di un nome protetto.
 
 Le altre modifiche offline (correggere o eliminare movimenti già sul server, membri, rimborsi, impostazioni)
 non sono previste: i pulsanti sono disattivati e tornano attivi quando torna la rete.
@@ -126,7 +127,8 @@ al nome apre i campi **IBAN**, **PayPal.me** e **Nota** (es. «Satispay: 333 123
   «Copia IBAN» (copiato senza spazi), «Paga con PayPal» e la nota. Con l'euro come valuta del gruppo il link
   PayPal porta già l'importo (`https://paypal.me/<nome>/12.30EUR`); con un'altra valuta si apre senza importo.
   È un normale link a paypal.me: PandaCount non parla con PayPal e non sa se il pagamento è stato fatto
-  (per quello resta «Segna come pagato»).
+  (per quello resta «Segna come pagato», annullabile dall'avviso; «Altro importo» apre il rimborso già compilato
+  quando se ne paga solo una parte).
 - **Offline** i dati di pagamento si vedono come il resto (sono salvati con i membri sul dispositivo); si
   modificano solo con la rete.
 - **Chi li modifica**: chiunque abbia il link, come il nome. Se il nome è [protetto](#proteggere-il-proprio-nome),
@@ -196,7 +198,7 @@ PandaCount.sln
 src/PandaCount.Api      API, migrazioni EF Core, file statici del frontend (wwwroot)
 src/PandaCount.Shared   contratti pubblici dell'API e calcolo puro delle divisioni (senza ASP.NET/EF)
 tests/PandaCount.Tests  test xUnit (unitari e di integrazione su Postgres vero)
-docs/                   api.md e openapi.json (contratto per il client TypeScript)
+docs/                   api.md e openapi.json (contratto per il client TypeScript), flussi.md (flussi d'uso)
 web/                    frontend Angular 22 (servito dall'API da wwwroot)
 ```
 
@@ -380,7 +382,8 @@ saldo come il server, per mostrarli prima dell'invio.
 **Form ed elenco.** I form con dati da perdere (movimento, dati di pagamento) si registrano in `UnsavedChanges`
 (`src/app/core/ui/unsaved.ts`): uscire dalla pagina, chiuderla, cambiare gruppo o ricaricare per la versione nuova
 chiede conferma se qualcosa è cambiato. Un movimento nuovo passa sempre da `EntrySaver`
-(`src/app/core/offline/entry-saver.ts`), che fissa gruppo, membro, valuta e chiave al momento del salvataggio. Lo stato
+(`src/app/core/offline/entry-saver.ts`), che fissa gruppo, membro, valuta e chiave al momento del salvataggio; poi si
+torna all'elenco. Chi non ha scelto un nome deve indicare chi ha pagato. Lo stato
 dell'elenco (ricerca, filtri, pagine caricate, scorrimento) sta in `src/app/entries/entry-list-state.ts`, fuori dalla
 pagina: tornando da un movimento si ritrova com'era, cambiando gruppo si azzera. Icona e tinta delle spese vengono dalla
 categoria (`src/app/entries/category-look.ts`). I gruppi di scelte (`role="radiogroup"`) usano la direttiva `appRadio`
@@ -401,8 +404,9 @@ aperto su un dispositivo con una chiave che non vale più).
 dettaglio, elenco, modifica senza perdite), il conflitto di modifica con le due scelte e la valuta del
 gruppo corretta dall'amministrazione. `payments.e2e.ts` copre i dati di pagamento: inseriti in «Membri» (con un
 IBAN sbagliato rifiutato), mostrati nei rimborsi suggeriti con «Copia IBAN» e il link PayPal, poi offline. `form-list.e2e.ts` copre il form non
-salvato, il rimborso tra due persone diverse e il ritorno all'elenco. Il progetto Playwright `mobile` (390×844, tocco)
-ripete il percorso principale e `form-list.e2e.ts`; tutto il resto gira solo con lo schermo del computer.
+salvato, il rimborso tra due persone diverse e il ritorno all'elenco. `flows.e2e.ts` copre i miglioramenti di
+[`docs/flussi.md`](docs/flussi.md): link incollato da dentro l'app, link rigenerato senza perdere nome e coda, rimborsi, gruppo
+vuoto. Il progetto Playwright `mobile` (390×844, tocco) ripete il percorso principale, `form-list.e2e.ts` e `flows.e2e.ts`; tutto il resto gira solo con lo schermo del computer.
 Ogni test fallisce con errori di console, eccezioni non gestite o violazioni della CSP. Gira contro l'API in
 ambiente Production che serve la build (in CI nel job `e2e`):
 
@@ -410,6 +414,7 @@ ambiente Production che serve la build (in CI nel job `e2e`):
 (cd web && npm run build)
 ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS=http://127.0.0.1:8080 \
   ASPNETCORE_WEBROOT="$PWD/web/dist/pandacount/browser" Admin__Token=<almeno 32 caratteri> \
+  Access__FailedAttemptsPerMinute=1000 \
   ConnectionStrings__PandaCount="Host=...;Database=pandacount_e2e;..." dotnet run --no-launch-profile --project src/PandaCount.Api
 cd web && npx playwright install chromium   # una volta
 E2E_ADMIN_TOKEN=<lo stesso token> npm run e2e

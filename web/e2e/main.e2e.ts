@@ -71,6 +71,8 @@ test('percorso principale: admin → link → import → saldi → nuovo movimen
   await p.getByLabel(/Importo/).fill('10,00');
   await expect(p.locator('.remainder')).toContainText('Resto di 1 cent: +1 cent a Anna');
   await p.getByRole('button', { name: 'Aggiungi' }).click();
+  await p.waitForURL('**/movimenti');
+  await p.getByRole('button', { name: 'Apri', exact: true }).click();
   await p.waitForURL(/\/movimenti\/[0-9a-f-]{36}$/);
   const shares = p.locator('.shares__row');
   await expect(shares).toHaveCount(3);

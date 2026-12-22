@@ -1,26 +1,18 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { type Balance, GroupApi, type Settlement, unwrap } from '../core/http/api';
-import { Connectivity } from '../core/http/connectivity';
-import { formatCents } from '../core/domain/money';
-import { today } from '../core/domain/format';
 import { OfflineFirst } from '../core/offline/offline-first';
 import { OfflineStore } from '../core/offline/offline-store';
-import { EntrySaver } from '../core/offline/entry-saver';
-import { Outbox } from '../core/offline/outbox';
 import { GroupSession } from '../core/group/session';
-import { Confirm, offlineHintText, Toasts } from '../core/ui/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { MoneyPipe } from '../shared/pipes';
-import { transferRequest } from '../entries/entry-request';
-import { PaymentOptions } from '../shared/payment-options';
-import { type MemberPayment, paymentOf } from '../core/domain/payment';
+import { SettlementList, involves } from './settlement-list';
 
 @Component({
   selector: 'app-balances',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, Avatar, MoneyPipe, PaymentOptions],
+  imports: [RouterLink, Icon, Avatar, MoneyPipe, SettlementList],
   template: `
     <div class="page__head page__head--row">
       <h1 class="page__title" i18n="@@balances.title">Saldi</h1>
@@ -44,6 +36,14 @@ import { type MemberPayment, paymentOf } from '../core/domain/payment';
         <span class="hero-balance__hint">
           {{ heroHint(b.balanceCents) }}
         </span>
+      </section>
+    }
+
+    <!-- I rimborsi di chi usa l'app subito sotto il suo saldo: sono la cosa da fare, non vanno cercati in fondo. -->
+    @if (mine().length) {
+      <section class="card" data-testid="my-settlements">
+        <h2 class="card__title" i18n="@@balances.settlements.mine">I tuoi rimborsi</h2>
+        <app-settlement-list [settlements]="mine()" />
       </section>
     }
 
@@ -89,69 +89,35 @@ import { type MemberPayment, paymentOf } from '../core/domain/payment';
       }
     </section>
 
-    <section class="card">
-      <h2 class="card__title" i18n="@@balances.settlements.title">Rimborsi suggeriti</h2>
-      @if (settlements().length) {
-        <p class="muted small" i18n="@@balances.settlements.intro">Il modo più semplice per tornare tutti in pari.</p>
-        <ul class="settlements">
-          @for (s of settlements(); track s.fromMemberId + s.toMemberId) {
-            <li class="settlement">
-              <p class="settlement__who">
-                <span class="settlement__text">
-                  <strong>{{ name(s.fromMemberId, s.fromName) }}</strong>
-                  <app-icon name="arrowRight" /><span class="visually-hidden" i18n="Rimborso suggerito, solo per i lettori di schermo: «Anna deve dare a Bruno 12,30 €»@@balances.settlement.gives"> deve dare a </span>
-                  <strong>{{ name(s.toMemberId, s.toName) }}</strong>
-                </span>
-                <strong class="settlement__amount">{{ s.amountCents | money: session.currency() }}</strong>
-              </p>
-              @if (paymentOf(s.toMemberId); as payment) {
-                <app-payment-options [payment]="payment" [name]="s.toName" [amountCents]="s.amountCents" [currency]="session.currency()" />
-              }
-              @if (isPending(s)) {
-                <span class="badge badge--warning" data-testid="settlement-pending" i18n="@@balances.settlement.pending">Registrato, in attesa di invio</span>
-              } @else if (!session.readOnly()) {
-                <button
-                  type="button"
-                  class="btn btn--small"
-                  [class.btn--primary]="involvesSelf(s)"
-                  [class.btn--ghost]="!involvesSelf(s)"
-                  [attr.aria-label]="markPaidLabel(s)"
-                  [disabled]="busy() || offline()"
-                  (click)="markPaid(s)"
-                  i18n="@@balances.settlement.markPaid"
-                >
-                  <app-icon name="check" /> Segna come pagato
-                </button>
-              }
-            </li>
-          }
-        </ul>
-        @if (offline() && !session.readOnly()) {
-          <p class="muted small" role="note">{{ offlineHint }}</p>
+    @if (others().length || !mine().length) {
+      <section class="card">
+        <h2 class="card__title">{{ othersTitle() }}</h2>
+        @if (others().length) {
+          <p class="muted small" i18n="@@balances.settlements.intro">Il modo più semplice per tornare tutti in pari.</p>
+          <app-settlement-list [settlements]="others()" />
+        } @else if (loaded()) {
+          <p class="empty-inline" i18n="@@balances.settlements.empty"><app-icon name="check" /> Tutti in pari, niente da rimborsare.</p>
         }
-      } @else if (loaded()) {
-        <p class="empty-inline" i18n="@@balances.settlements.empty"><app-icon name="check" /> Tutti in pari, niente da rimborsare.</p>
-      }
-    </section>
+      </section>
+    }
   `,
 })
 export class BalancesPage {
   protected readonly session = inject(GroupSession);
   private readonly api = inject(GroupApi);
-  private readonly confirm = inject(Confirm);
-  private readonly toasts = inject(Toasts);
   private readonly store = inject(OfflineStore);
-  private readonly saver = inject(EntrySaver);
-  private readonly outbox = inject(Outbox);
-  protected readonly offline = inject(Connectivity).offline;
-  protected readonly offlineHint = offlineHintText();
 
   private readonly balances = signal<Balance[]>([]);
   protected readonly settlements = signal<Settlement[]>([]);
+  /** Rimborsi che riguardano chi usa l'app, e gli altri. */
+  protected readonly mine = computed(() => this.settlements().filter((s) => involves(s, this.session.memberId())));
+  protected readonly others = computed(() => this.settlements().filter((s) => !involves(s, this.session.memberId())));
+  protected readonly othersTitle = computed(() =>
+    this.mine().length ? $localize`:@@balances.settlements.others:Rimborsi tra gli altri` : $localize`:@@balances.settlements.title:Rimborsi suggeriti`,
+  );
   protected readonly loaded = signal(false);
   private readonly loader = new OfflineFirst();
   protected readonly error = this.loader.error;
-  protected readonly busy = signal(false);
 
   protected readonly self = computed(() => this.balances().find((b) => b.memberId === this.session.memberId()) ?? null);
   /** Archiviati in pari nascosti; barre proporzionali al saldo più grande in valore assoluto. */
@@ -191,66 +157,9 @@ export class BalancesPage {
     });
   }
 
-  /** Dati di pagamento di chi riceve (dai membri, anche quelli salvati per l'uso offline). */
-  protected paymentOf(memberId: string): MemberPayment | null {
-    return paymentOf(this.session.members(), memberId);
-  }
-
-  protected isSelf(id: string): boolean {
-    return id === this.session.memberId();
-  }
-
-  /** Il rimborso lo fa o lo riceve chi usa l'app: il suo pulsante è quello in evidenza. */
-  protected involvesSelf(s: Settlement): boolean {
-    return this.isSelf(s.fromMemberId) || this.isSelf(s.toMemberId);
-  }
-
-  /** Già registrato su questo dispositivo ma non ancora arrivato al server: non si registra due volte. */
-  protected isPending(s: Settlement): boolean {
-    return this.outbox.active().some(({ request: r }) => r.type === 'transfer' && r.paidById === s.fromMemberId && r.shares.length === 1 && r.shares[0].memberId === s.toMemberId && r.totalCents === s.amountCents);
-  }
-
-  protected markPaidLabel(s: Settlement): string {
-    return $localize`:@@balances.settlement.markPaidLabel:Segna come pagato: ${s.fromName}:from: a ${s.toName}:to:`;
-  }
-
   protected heroHint(cents: number): string {
     if (cents > 0) return $localize`:@@balances.hero.hintCredit:Gli altri ti devono questa cifra.`;
     if (cents < 0) return $localize`:@@balances.hero.hintDebt:Devi dare questa cifra agli altri.`;
     return $localize`:@@balances.hero.hintEven:Sei in pari.`;
-  }
-
-  protected name(id: string, fallback: string): string {
-    return this.isSelf(id) ? $localize`:@@balances.selfName:${fallback}:name: (tu)` : fallback;
-  }
-
-  /** "Segna come pagato" = movimento transfer dal debitore al creditore. */
-  protected async markPaid(s: Settlement): Promise<void> {
-    const amount = formatCents(s.amountCents, this.session.currency());
-    const ok = await this.confirm.ask({
-      title: $localize`:@@balances.markPaid.confirmTitle:Segnare come pagato?`,
-      message: $localize`:@@balances.markPaid.confirmMessage:Verrà registrato un rimborso: ${s.fromName}:from: ha dato ${amount}:amount: a ${s.toName}:to:.`,
-      confirmLabel: $localize`:@@balances.markPaid.confirmLabel:Segna come pagato`,
-    });
-    if (!ok) return;
-    this.busy.set(true);
-    try {
-      // Se la risposta non arriva il rimborso resta tra i movimenti da inviare, con la stessa chiave: niente doppioni.
-      const { queued } = await this.saver.create(
-        this.saver.prepare(
-          transferRequest({ date: today(), description: $localize`:Descrizione del movimento di rimborso creato da Segna come pagato@@balances.markPaid.entryDescription:Rimborso`, paidById: s.fromMemberId, totalCents: s.amountCents }, s.toMemberId),
-        ),
-      );
-      this.toasts.show(
-        queued
-          ? $localize`:@@balances.markPaid.queued:Il server non ha risposto: il rimborso è salvato su questo dispositivo e verrà inviato appena possibile.`
-          : $localize`:@@balances.markPaid.done:Registrato: ${s.fromName}:from: → ${s.toName}:to: ${amount}:amount:.`,
-        'success',
-      );
-    } catch (e) {
-      this.toasts.error(e);
-    } finally {
-      this.busy.set(false);
-    }
   }
 }

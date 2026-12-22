@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { RouterLink } from '@angular/router';
 import { entryTypeLabel } from '../core/domain/format';
 import { formatCents } from '../core/domain/money';
+import { canUseMember } from '../core/group/member-keys';
 import { GroupSession } from '../core/group/session';
 import { Outbox } from '../core/offline/outbox';
 import type { PendingEntry } from '../core/offline/outbox-store';
@@ -60,7 +61,9 @@ import { entryLook } from './category-look';
                 <p class="pending__error" role="alert"><app-icon name="alert" /> {{ r.item.error }}</p>
               }
               <div class="pending__actions">
-                @if (r.item.status === 'failed' && r.item.failure !== 'conflict') {
+                @if (r.sendAs; as sendAs) {
+                  <button type="button" class="btn btn--small btn--ghost" (click)="sendAsMe(r.item)">{{ sendAs }}</button>
+                } @else if (r.item.status === 'failed' && r.item.failure !== 'conflict') {
                   <button type="button" class="btn btn--small btn--ghost" (click)="retry(r.item)">{{ retryLabel(r.item) }}</button>
                 }
                 @if (r.item.failure !== 'conflict' && r.item.failure !== 'archived') {
@@ -84,12 +87,15 @@ export class PendingEntries {
 
   protected readonly rows = computed(() => {
     const members = this.session.members();
-    return [...this.outbox.active()].reverse().map((item) => ({ item, entry: provisionalEntry(item, members) }));
+    return [...this.outbox.active()].reverse().map((item) => ({ item, entry: provisionalEntry(item, members), sendAs: this.sendAsLabel(item) }));
   });
 
   /** Spiega che non sono ancora nei saldi e, per chi ha scelto un nome, di quanto cambierà il suo saldo. */
   protected readonly note = computed(() => {
-    const base = $localize`:@@entries.pending.note:Salvati su questo dispositivo: partono da soli quando c'è la rete. Non sono ancora nei saldi.`;
+    const waiting = this.rows().some((r) => r.item.status === 'pending');
+    const base = waiting
+      ? $localize`:@@entries.pending.note:Salvati su questo dispositivo: partono da soli quando c'è la rete. Non sono ancora nei saldi.`
+      : $localize`:@@entries.pending.noteFailed:Salvati solo su questo dispositivo: non sono stati inviati e non sono nei saldi. Scegli che cosa farne.`;
     const delta = pendingBalanceDelta(
       this.rows().map((r) => r.entry),
       this.session.memberId(),
@@ -115,6 +121,23 @@ export class PendingEntries {
 
   protected retryLabel(item: PendingEntry): string {
     return item.failure === 'currency' ? $localize`:@@entries.pending.sendAnyway:Invia così` : $localize`:@@entries.pending.retry:Riprova`;
+  }
+
+  /**
+   * Rifiutato perché il nome con cui è stato scritto è protetto altrove: riprovare com'è darebbe lo stesso
+   * rifiuto, si propone di inviarlo con il nome che si usa adesso. '' se riprovare ha senso (la chiave c'è).
+   */
+  private sendAsLabel(item: PendingEntry): string {
+    if (item.status !== 'failed' || item.failure !== 'member') return '';
+    const author = this.session.members().find((m) => m.id === item.memberId);
+    if (author && canUseMember(this.session.group(), author)) return '';
+    const me = this.session.self();
+    return me ? $localize`:@@entries.pending.sendAs:Invia come ${me.name}:name:` : $localize`:@@entries.pending.sendAsGuest:Invia senza nome`;
+  }
+
+  protected async sendAsMe(item: PendingEntry): Promise<void> {
+    const { groupCurrency, request, names } = item;
+    await this.outbox.edit(item.id, { memberId: this.session.memberId(), groupCurrency, request, names }).catch((e: unknown) => this.toasts.error(e));
   }
 
   protected async retry(item: PendingEntry): Promise<void> {

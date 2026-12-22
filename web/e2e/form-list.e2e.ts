@@ -69,7 +69,7 @@ test('form con modifiche: uscire chiede conferma, anche col tasto Indietro; dopo
   await page.getByLabel('Descrizione').fill('Cena salvata');
   await page.getByLabel(/Importo/).fill('20');
   await page.getByRole('button', { name: 'Aggiungi' }).click();
-  await page.waitForURL(/\/movimenti\/[0-9a-f-]{36}$/);
+  await page.waitForURL('**/movimenti');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect((await listEntries(g.token)).items.map((e) => e.description)).toEqual(['Cena salvata']);
 });
@@ -93,7 +93,7 @@ test('rimborso: scegliendo in «Da» chi era in «A» i due si scambiano', async
   await page.getByLabel(/Importo/).fill('15');
   await expect(page.locator('.remainder')).toContainText('Bruno dà');
   await page.getByRole('button', { name: 'Aggiungi' }).click();
-  await page.waitForURL(/\/movimenti\/[0-9a-f-]{36}$/);
+  await page.waitForURL('**/movimenti');
   await page.goto('/saldi');
   await expect(page.locator('.balance').filter({ hasText: 'Bruno' })).toContainText('+15,00');
   await expect(page.locator('.balance').filter({ hasText: 'Anna' })).toContainText('−15,00');

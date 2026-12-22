@@ -7,13 +7,12 @@ import { formatCents, parseAmount, parseCents } from '../core/domain/money';
 import { Connectivity } from '../core/http/connectivity';
 import { withTimeout } from '../core/http/timeout';
 import { GroupSession } from '../core/group/session';
-import { serverOrder } from '../core/domain/split';
 import { OfflineStore } from '../core/offline/offline-store';
 import { Outbox, type PendingInput } from '../core/offline/outbox';
 import { savedCategories, savedCurrencies } from '../core/offline/saved-lists';
 import { type EntryDraftToSave, EntrySaver, SAVE_TIMEOUT_MS, type SaveOutcome } from '../core/offline/entry-saver';
 import type { PendingEntry, PendingRequest } from '../core/offline/outbox-store';
-import { offlineHintText, Toasts, inputValue, messageOf } from '../core/ui/ui';
+import { offlineHintText, type Toast, Toasts, inputValue, messageOf } from '../core/ui/ui';
 import { UnsavedChanges } from '../core/ui/unsaved';
 import { Icon } from '../shared/icon';
 import { Radio } from '../shared/radio';
@@ -36,6 +35,13 @@ export class EntryFormPage {
   readonly id = input<string>();
   /** Id di un movimento da inviare (scritto offline) da correggere prima dell'invio (rotta movimenti/da-inviare/:pendingId). */
   readonly pendingId = input<string>();
+  /**
+   * Rimborso da completare aperto da «Altro importo» in Saldi: chi dà e chi riceve (`?da=…&a=…`). Finito, si
+   * torna ai saldi.
+   */
+  readonly da = input<string>();
+  readonly a = input<string>();
+  protected readonly backTo = computed(() => (this.da() && this.a() ? '/saldi' : '/movimenti'));
   protected readonly session = inject(GroupSession);
   private readonly api = inject(GroupApi);
   private readonly router = inject(Router);
@@ -198,14 +204,25 @@ export class EntryFormPage {
       } else {
         const self = this.session.self();
         const active = this.session.activeMembers();
-        this.paidById.set(self && !self.isArchived ? self.id : (serverOrder(active)[0]?.id ?? ''));
+        // Chi guarda soltanto sceglie chi ha pagato: un nome già messo passerebbe inosservato.
+        this.paidById.set(self && !self.isArchived ? self.id : '');
         this.split.state.set(Object.fromEntries(active.map((m) => [m.id, { on: true, amount: '', weight: 1 }])));
+        this.prefillTransfer(active);
       }
       this.opened.set(draftFingerprint(this.draft()));
       this.ready.set(true);
     } catch (e) {
       this.loadError.set(messageOf(e));
     }
+  }
+
+  /** Rimborso aperto da Saldi: manca solo l'importo. Persone sconosciute o archiviate nell'indirizzo si ignorano. */
+  private prefillTransfer(active: Member[]): void {
+    const [from, to] = [this.da(), this.a()];
+    if (from === to || !active.some((m) => m.id === from) || !active.some((m) => m.id === to)) return;
+    this.setType('transfer');
+    this.paidById.set(from!);
+    this.transferTo.set(to!);
   }
 
   private fill(e: Entry): void {
@@ -362,8 +379,13 @@ export class EntryFormPage {
   /** Movimento nuovo: arriva al server, oppure resta tra quelli da inviare (EntrySaver). */
   private async create(draft: EntryDraftToSave): Promise<void> {
     const outcome = await this.saver.create(draft);
-    if (outcome.entry) await this.finish($localize`:@@entries.form.added:Movimento aggiunto.`, ['/movimenti', outcome.entry.id]);
-    else await this.finish(queuedText(outcome.queued), ['/movimenti']);
+    const id = outcome.entry?.id;
+    if (!id) return this.finish(queuedText(outcome.queued!), [this.backTo()]);
+    // All'elenco, come senza rete: da lì si aggiunge subito il prossimo. Il dettaglio è nell'avviso.
+    await this.finish($localize`:@@entries.form.added:Movimento aggiunto.`, [this.backTo()], {
+      label: $localize`:@@entries.form.openAdded:Apri`,
+      run: () => void this.router.navigate(['/movimenti', id]),
+    });
   }
 
   /** Correzione di un movimento ancora da inviare: resta in coda e parte da solo appena c'è la rete. */
@@ -372,9 +394,9 @@ export class EntryFormPage {
     await this.finish(queuedText('offline'), ['/movimenti']);
   }
 
-  private async finish(message: string, target: string[]): Promise<void> {
+  private async finish(message: string, target: string[], action?: Toast['action']): Promise<void> {
     this.done = true;
-    this.toasts.show(message, 'success');
+    this.toasts.show(message, 'success', action);
     // Chi nel frattempo ha aperto un'altra pagina resta dov'è.
     if (!this.closed) await this.router.navigate(target, { replaceUrl: true });
   }

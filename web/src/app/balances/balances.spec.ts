@@ -7,7 +7,7 @@ import { Connectivity } from '../core/http/connectivity';
 import { GroupSession } from '../core/group/session';
 import { type GroupSnapshot, OFFLINE_IDB, OfflineStore } from '../core/offline/offline-store';
 import { OutboxStore } from '../core/offline/outbox-store';
-import { Confirm } from '../core/ui/ui';
+import { Confirm, Toasts } from '../core/ui/ui';
 import { BalancesPage } from './balances';
 
 const IBAN = 'IT60X0542811101000000123456';
@@ -50,6 +50,7 @@ async function setup(online: boolean, memberId = 'a', post: (init: PostInit) => 
   TestBed.resetTestingModule();
   const offline = signal(!online);
   const savedMembers = signal<Member[]>([]);
+  const deleted: unknown[] = [];
   const api = {
     client: {
       GET: (path: string) =>
@@ -57,6 +58,10 @@ async function setup(online: boolean, memberId = 'a', post: (init: PostInit) => 
           ? Promise.resolve({ data: path === '/api/balances' ? { currency: 'EUR', balances } : settlements, response: new Response(null, { status: 200 }) })
           : Promise.reject(new ApiError(0, 'Rete assente')),
       POST: (_path: string, init: PostInit) => post(init),
+      DELETE: (_path: string, init: unknown) => {
+        deleted.push(init);
+        return Promise.resolve({ response: new Response(null, { status: 204 }) });
+      },
     },
   };
   const session = {
@@ -103,7 +108,7 @@ async function setup(online: boolean, memberId = 'a', post: (init: PostInit) => 
     TestBed.inject(Confirm).close(true);
     await settle();
   };
-  return { el, markPaid };
+  return { el, markPaid, settle, deleted };
 }
 
 describe('BalancesPage: come pagare nei rimborsi suggeriti', () => {
@@ -158,5 +163,37 @@ describe('BalancesPage: «Segna come pagato»', () => {
     await markPaid(1);
     expect(TestBed.inject(GroupSession).changed).toHaveBeenCalledOnce();
     expect(await TestBed.inject(OutboxStore).all()).toEqual([]);
+  });
+});
+
+describe('BalancesPage: i miei rimborsi', () => {
+  const titles = (el: HTMLElement) => Array.from(el.querySelectorAll('.card__title')).map((t) => t.textContent.trim());
+
+  it('i rimborsi di chi usa l\'app stanno prima dei membri, gli altri dopo', async () => {
+    const { el } = await setup(true, 'b');
+    expect(titles(el)).toEqual(['I tuoi rimborsi', 'Per membro', 'Rimborsi tra gli altri']);
+    expect(el.querySelector('[data-testid="my-settlements"]')?.textContent).toContain('Bruno (tu)');
+    // Tutti suoi: niente seconda scheda.
+    expect(titles((await setup(true, 'a')).el)).toEqual(['I tuoi rimborsi', 'Per membro']);
+    // Nessun rimborso suo.
+    expect(titles((await setup(true, 'z')).el)).toEqual(['Per membro', 'Rimborsi suggeriti']);
+  });
+
+  it('«Altro importo» apre il form con chi dà e chi riceve; senza rete non c\'è', async () => {
+    const link = (el: HTMLElement) => el.querySelector('[aria-label="Altro importo: Anna a Bruno"]');
+    expect(link((await setup(true)).el)?.getAttribute('href')).toBe('/movimenti/nuovo?da=a&a=b');
+    expect(link((await setup(false)).el)).toBeNull();
+  });
+
+  it('«Annulla» nell\'avviso elimina il rimborso appena registrato', async () => {
+    const { markPaid, settle, deleted } = await setup(true, 'a', () => Promise.resolve({ data: { id: 'e1', version: 1 }, response: new Response(null, { status: 201 }) }));
+    await markPaid(0);
+    const toasts = TestBed.inject(Toasts);
+    const undo = toasts.items().at(-1)!.action!;
+    expect(undo.label).toBe('Annulla');
+    undo.run();
+    await settle();
+    expect(deleted).toEqual([{ params: { path: { id: 'e1' }, query: { expectedVersion: 1 } } }]);
+    expect(toasts.items().at(-1)!.text).toBe('Rimborso annullato.');
   });
 });

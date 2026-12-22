@@ -107,6 +107,8 @@ test('«Importi»: le quote partono dalla divisione in parti uguali e seguono to
   await expect(quota(page, 'Bruno')).toHaveValue('10,00');
 
   await page.getByRole('button', { name: 'Aggiungi' }).click();
+  await page.waitForURL('**/movimenti');
+  await page.getByRole('button', { name: 'Apri', exact: true }).click();
   await page.waitForURL(/\/movimenti\/[0-9a-f-]{36}$/);
   const [saved] = await entries(g.token);
   expect(saved.totalCents).toBe(2200);
@@ -151,6 +153,8 @@ test('valuta estera: anteprima del convertito, importo originale in elenco e det
   await quota(page, 'Carla').fill('33,34');
   await expect(page.getByText('Tutto assegnato')).toBeVisible();
   await page.getByRole('button', { name: 'Aggiungi' }).click();
+  await page.waitForURL('**/movimenti');
+  await page.getByRole('button', { name: 'Apri', exact: true }).click();
   await page.waitForURL(/\/movimenti\/[0-9a-f-]{36}$/);
 
   // Il server ha convertito: 92,25 € in tre quote da 30,75 €; gli importi originali restano salvati.
