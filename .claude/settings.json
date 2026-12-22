@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(scripts/check.sh *)",
+      "Bash(scripts/test-db.sh)",
+      "Bash(dotnet restore *)",
+      "Bash(dotnet build *)",
+      "Bash(dotnet test *)",
+      "Bash(dotnet format *)",
+      "Bash(UPDATE_OPENAPI=1 dotnet test *)",
+      "Bash(UPDATE_VECTORS=1 dotnet test *)",
+      "Bash(npm ci *)",
+      "Bash(npm run build *)",
+      "Bash(npm run lint *)",
+      "Bash(npm run test:ci *)",
+      "Bash(npm run check:api)",
+      "Bash(npm run check:i18n)",
+      "Bash(npm run generate:api)",
+      "Bash(npm run extract-i18n)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/generated-files.sh", "timeout": 10 }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/format-e2e.sh", "timeout": 30 }
+        ]
+      }
+    ]
+  }
+}

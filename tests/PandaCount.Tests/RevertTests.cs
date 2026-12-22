@@ -161,8 +161,8 @@ public class RevertTests
         var g = await app.CreateGroupAsync();
         var a = await g.AddMemberAsync("Anna");
         var b = await g.AddMemberAsync("Bruno");
-        var entry = await g.AddEntryAsync(Requests.Exact(EntryType.Expense, a.Id, 5000, (a.Id, 2001), (b.Id, 2999))
-            with { OriginalCurrency = "USD", ExchangeRate = 0.9234m });
+        var usdRequest = Requests.Exact(EntryType.Expense, a.Id, 5000, (a.Id, 2001), (b.Id, 2999));
+        var entry = await g.AddEntryAsync(usdRequest with { OriginalCurrency = "USD", ExchangeRate = 0.9234m });
         Assert.Equal("USD", entry.OriginalCurrency);
 
         // La modifica lo riporta nella valuta del gruppo.

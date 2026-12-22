@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 
-// Test end-to-end contro l'API in ambiente Production che serve la build del frontend (vedi README).
+// Test end-to-end contro l'API in ambiente Production che serve la build del frontend (vedi docs/frontend.md).
 // E2E_BASE_URL: indirizzo dell'API; E2E_ADMIN_TOKEN: il suo Admin__Token.
 // Chromium preinstallato (ambienti senza `playwright install`): si usa se c'è.
 const localChromium = '/opt/pw-browsers/chromium';

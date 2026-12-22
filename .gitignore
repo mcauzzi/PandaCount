@@ -28,5 +28,8 @@ web/coverage/
 web/test-results/
 web/playwright-report/
 
-# Claude Code (worktree degli agenti, impostazioni locali)
-.claude/
+# Claude Code: si versiona solo la configurazione condivisa (non worktree degli agenti e impostazioni locali)
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
+!.claude/skills/
