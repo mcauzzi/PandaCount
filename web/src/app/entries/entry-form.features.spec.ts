@@ -1,7 +1,7 @@
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { computed, signal } from '@angular/core';
 import { Router, provideRouter } from '@angular/router';
-import { type Entry, GroupApi, type Member, type Schemas } from '../core/http/api';
+import { type AuditEvent, type Entry, GroupApi, type Member, type Schemas } from '../core/http/api';
 import { GroupSession } from '../core/group/session';
 import { Outbox } from '../core/offline/outbox';
 import type { PendingEntry } from '../core/offline/outbox-store';
@@ -85,7 +85,7 @@ async function setup(options: Options = {}) {
     changed: vi.fn(),
   };
   /** Stato del movimento sul "server": le prove lo cambiano per simulare la modifica di un altro. */
-  const server = { entry: options.entry ?? null };
+  const server = { entry: options.entry ?? null, history: [] as Partial<AuditEvent>[], down: false };
   const puts: Call[] = [];
   const posts: Call[] = [];
   const replies: { put: Reply[] } = { put: [] };
@@ -95,7 +95,8 @@ async function setup(options: Options = {}) {
       GET: (path: string) => {
         gets.push(path);
         if (path === '/api/entries/currencies') return Promise.resolve(ok(options.currencies ?? []));
-        if (path === '/api/entries/{id}') return Promise.resolve(ok(server.entry));
+        if (path === '/api/entries/{id}') return Promise.resolve(server.down ? { error: {}, response: new Response(null, { status: 500 }) } : ok(server.entry));
+        if (path === '/api/entries/{id}/history') return Promise.resolve(ok(server.history));
         return Promise.resolve(ok([]));
       },
       PUT: (path: string, init: { body: Request }) => {
@@ -209,6 +210,19 @@ class FormDriver {
   async submit(): Promise<void> {
     this.el.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }));
     await this.settle();
+  }
+
+  /** Righe del confronto in un conflitto: campo, propria versione, versione di adesso. */
+  versions(): string[][] {
+    return Array.from(this.el.querySelectorAll('.conflict tbody tr')).map((tr) =>
+      Array.from(tr.children).map((c) => (c.textContent ?? '').replace(/\u00a0/g, ' ').trim()),
+    );
+  }
+
+  /** «Altri dettagli»: aperto o no, e il riassunto accanto. */
+  more(): { open: boolean; hint: string } {
+    const details = this.el.querySelector<HTMLDetailsElement>('details.more');
+    return { open: details?.open ?? false, hint: details?.querySelector('.more__hint')?.textContent?.trim() ?? '' };
   }
 
   /** Riga di stato in fondo al form ("Tutto assegnato", "Da assegnare: ..."). */
@@ -524,8 +538,91 @@ describe('Form movimento: conflitto di modifica (409 entry_conflict)', () => {
     expect(ui.amount?.value).toBe('12');
   });
 
-  it('«Sovrascrivi comunque» ripete il salvataggio senza expectedVersion e va al movimento', async () => {
-    const { ui, replies, navigate, puts, session } = await setup({ entry: saved() });
+  it('mostra chi ha cambiato il movimento e solo i campi diversi, con la propria versione accanto a quella di adesso', async () => {
+    const { ui, replies, server } = await setup({ entry: saved() });
+    server.entry = entry({
+      description: 'Cena',
+      totalCents: 3000,
+      category: 'Cibo',
+      version: 3,
+      shares: [
+        { memberId: A, amountCents: 1500 },
+        { memberId: B, amountCents: 1500 },
+      ],
+    });
+    server.history = [
+      { actor: 'Anna', createdAt: '2026-12-01T10:00:00Z' },
+      { actor: 'Bruno', createdAt: '2026-12-02T10:00:00Z' },
+    ];
+    replies.put.push(conflict());
+    await ui.setDescription('Cena di Natale');
+    await ui.submit();
+
+    expect(ui.text()).toContain('Ultima modifica: Bruno, 2 dic 2026');
+    expect(ui.versions()).toEqual([
+      ['Descrizione', 'Cena di Natale', 'Cena'],
+      ['Totale', '10,00 €', '30,00 €'],
+      ['Categoria', '—', 'Cibo'],
+      ['Quote', 'Anna 5,00 €, Bruno 5,00 €', 'Anna 15,00 €, Bruno 15,00 €'],
+    ]);
+    // Il confronto segue quello che si scrive: è quello che «Sovrascrivi comunque» salverebbe.
+    await ui.setAmount('30');
+    expect(ui.versions().map((r) => r[0])).toEqual(['Descrizione', 'Categoria']);
+  });
+
+  it('confronta anche i movimenti in valuta estera, convertiti come sul server', async () => {
+    const usd = (version: number, exchangeRate: number, cents: number) =>
+      entry({
+        description: 'Hotel',
+        totalCents: cents,
+        originalCurrency: 'USD',
+        originalTotalCents: 10000,
+        exchangeRate,
+        splitMode: 'equal',
+        version,
+        shares: [
+          { memberId: A, amountCents: cents / 2, originalAmountCents: 5000 },
+          { memberId: B, amountCents: cents / 2, originalAmountCents: 5000 },
+        ],
+      });
+    const { ui, replies, server } = await setup({ entry: usd(2, 0.9, 9000) });
+    server.entry = usd(3, 0.8, 8000);
+    replies.put.push(conflict());
+    await ui.submit();
+    expect(ui.versions()).toEqual([
+      ['Totale', '90,00 €', '80,00 €'],
+      ['Cambio', '0,9', '0,8'],
+      ['Quote', 'Anna 45,00 €, Bruno 45,00 €', 'Anna 40,00 €, Bruno 40,00 €'],
+    ]);
+  });
+
+  it('versioni uguali o movimento eliminato: lo dice, e su un eliminato non si sovrascrive', async () => {
+    const { ui, replies, server } = await setup({ entry: saved() });
+    replies.put.push(conflict());
+    await ui.submit();
+    expect(ui.text()).toContain('Le due versioni sono uguali');
+
+    server.entry = { ...saved(), version: 3, deletedAt: '2026-12-06T10:00:00Z' };
+    replies.put.push(conflict());
+    await ui.submit();
+    expect(ui.text()).toContain('Qualcun altro ha eliminato questo movimento');
+    expect(ui.has('Sovrascrivi comunque')).toBe(false);
+  });
+
+  it('versione di adesso non leggibile: restano le due scelte e «Sovrascrivi comunque» salva senza expectedVersion', async () => {
+    const { ui, replies, server, puts } = await setup({ entry: saved() });
+    server.down = true;
+    replies.put.push(conflict());
+    await ui.submit();
+    expect(ui.versions()).toEqual([]);
+    expect(ui.has('Ricarica (perdi le tue modifiche)')).toBe(true);
+    await ui.click('Sovrascrivi comunque');
+    expect(puts[1].body).not.toHaveProperty('expectedVersion');
+  });
+
+  it('«Sovrascrivi comunque» salva sopra la versione mostrata nel confronto e va al movimento', async () => {
+    const { ui, replies, navigate, puts, session, server } = await setup({ entry: saved() });
+    server.entry = { ...saved(), description: 'Cena da Bruno', version: 3 };
     replies.put.push(conflict());
     await ui.setDescription('Cena di Natale');
     await ui.submit();
@@ -533,7 +630,7 @@ describe('Form movimento: conflitto di modifica (409 entry_conflict)', () => {
 
     expect(puts).toHaveLength(2);
     expect(puts[0].body.expectedVersion).toBe(2);
-    expect(puts[1].body).not.toHaveProperty('expectedVersion');
+    expect(puts[1].body.expectedVersion).toBe(3);
     expect(puts[1].body.description).toBe('Cena di Natale');
     expect(navigate).toHaveBeenCalledWith(['/movimenti', 'e1'], { replaceUrl: true });
     expect(session.changed).toHaveBeenCalled();
@@ -604,6 +701,35 @@ describe('Form movimento: conflitto di modifica (409 entry_conflict)', () => {
     const { ui, puts } = await setup({ entry: old as Entry });
     await ui.submit();
     expect(puts[0].body).not.toHaveProperty('expectedVersion');
+  });
+});
+
+describe('Form movimento: «Altri dettagli»', () => {
+  const shares = [{ memberId: A, amountCents: 1000 }];
+
+  it('chiuso per un movimento nuovo o senza valuta estera e categoria', async () => {
+    expect((await setup()).ui.more()).toEqual({ open: false, hint: 'valuta e categoria' });
+    expect((await setup({ entry: entry({ totalCents: 1000, shares }) })).ui.more().open).toBe(false);
+    // In un rimborso c'è solo la valuta.
+    expect((await setup({ transfer: { da: A, a: B } })).ui.more()).toEqual({ open: false, hint: 'valuta' });
+  });
+
+  it('aperto se è già compilato, con il riassunto', async () => {
+    const { ui } = await setup({ entry: entry({ totalCents: 1000, category: 'Cibo', shares }) });
+    expect(ui.more()).toEqual({ open: true, hint: 'Cibo' });
+    await ui.setCurrency('USD');
+    expect(ui.more().hint).toBe('USD · Cibo');
+  });
+
+  it('si apre se il salvataggio si ferma sulla valuta o sul cambio', async () => {
+    const { ui, posts } = await setup();
+    await ui.setDescription('Taxi');
+    await ui.setAmount('5');
+    await ui.setCurrency('USD');
+    expect(ui.more().open).toBe(false);
+    await ui.submit();
+    expect(posts).toHaveLength(0);
+    expect(ui.more().open).toBe(true);
   });
 });
 

@@ -201,7 +201,8 @@ test('proteggere il nome, altro dispositivo rifiutato, link personale, reset dal
   await admin.getByLabel('Token di amministrazione').fill(ADMIN_TOKEN);
   await admin.getByRole('button', { name: 'Entra' }).click();
   const card = admin.locator('.admin-group', { hasText: groupName });
-  await card.getByRole('button', { name: 'Nomi protetti' }).click();
+  await card.getByRole('button', { name: 'Altre azioni' }).click();
+  await card.getByRole('button', { name: 'Nomi protetti', exact: true }).click();
   const annaRow = card.locator('.admin-members .list__item', { hasText: 'Anna' });
   await expect(annaRow).toContainText('3 dispositivi');
   await expect(card.locator('.admin-members .list__item', { hasText: 'Bruno B.' })).toContainText(

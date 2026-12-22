@@ -3,7 +3,9 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { type ActivatedRouteSnapshot, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Connectivity } from '../core/http/connectivity';
 import { DeviceGroups } from '../core/group/device-groups';
+import { plural } from '../core/domain/format';
 import { OfflineSync } from '../core/offline/offline-sync';
+import { Outbox } from '../core/offline/outbox';
 import { GroupSession } from '../core/group/session';
 import { UnsavedChanges } from '../core/ui/unsaved';
 import { Avatar } from '../shared/avatar';
@@ -96,19 +98,19 @@ import { DateTimePipe } from '../shared/pipes';
       <div id="offline-banner" class="banner banner--warning banner--offline" role="status">
         <app-icon name="offline" />
         <span i18n="@@shell.offline">
-          <strong>Sei offline</strong>:
+          <strong>Sei offline</strong>.
           @if (sync.syncedAt(); as at) {
-            vedi i dati salvati su questo dispositivo. Aggiornato il {{ at | dateTime }}.
+            Aggiornato il {{ at | dateTime }}.
           } @else {
-            su questo dispositivo non ci sono ancora dati salvati.
+            Su questo dispositivo non ci sono ancora dati salvati.
           }
-          Puoi aggiungere movimenti: partono quando torna la rete. Le altre modifiche si possono fare quando torna la rete.
+          {{ offlineNote() }}
         </span>
         <button type="button" class="btn btn--small btn--ghost" (click)="connectivity.askRetry()" i18n="@@shell.offline.refresh">Aggiorna</button>
       </div>
     }
 
-    <app-outbox-status />
+    <app-outbox-status [listShown]="listShown()" />
 
     <main id="contenuto" class="page" tabindex="-1">
       <router-outlet />
@@ -165,15 +167,31 @@ export class GroupShell {
   /** Pagina con `data.focused` (form, «Chi sei?»): niente barra in basso, si esce con il suo «Annulla». */
   protected readonly focused = signal(false);
   private readonly unsaved = inject(UnsavedChanges);
-  private path = '';
+  private readonly path = signal('');
+  /** Aperto l'elenco dei movimenti: di quelli da inviare dice già tutto la sua sezione «Da inviare». */
+  protected readonly listShown = computed(() => this.path() === '/movimenti');
+
+  private readonly outbox = inject(Outbox);
+  /** Senza rete c'è un avviso solo: dice anche quanti movimenti aspettano, dove l'elenco non si vede. */
+  protected readonly offlineNote = computed(() => {
+    if (this.session.readOnly()) return '';
+    const n = this.outbox.active().filter((i) => i.status === 'pending').length;
+    if (!n) return $localize`:@@shell.offline.canAdd:Puoi aggiungere movimenti: partono quando torna la rete.`;
+    if (this.listShown()) return '';
+    return plural(
+      n,
+      $localize`:@@shell.offline.waiting.one:1 movimento da inviare, non ancora nei saldi.`,
+      $localize`:@@shell.offline.waiting.other:${n}:count: movimenti da inviare, non ancora nei saldi.`,
+    );
+  });
 
   constructor() {
     this.router.events.pipe(takeUntilDestroyed()).subscribe((e) => {
       if (!(e instanceof NavigationEnd)) return;
       this.focused.set(isFocused(this.router.routerState.snapshot.root));
       const path = e.urlAfterRedirects.split(/[?#]/)[0];
-      const moved = this.path !== '' && this.path !== path;
-      this.path = path;
+      const moved = this.path() !== '' && this.path() !== path;
+      this.path.set(path);
       if (moved) setTimeout(focusPage);
     });
   }

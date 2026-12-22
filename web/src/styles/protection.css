@@ -54,3 +54,22 @@ app-name-protection {
   padding-block-start: var(--space-3);
   border-block-start: 1px solid var(--color-border);
 }
+
+/* Codice QR: scuro su bianco in tutti e due i temi, altrimenti molte fotocamere non lo leggono. */
+.qr {
+  display: block;
+  inline-size: min(100%, 17rem);
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: #fff;
+}
+
+.qr svg {
+  display: block;
+  inline-size: 100%;
+}
+
+.qr path {
+  fill: #000;
+}

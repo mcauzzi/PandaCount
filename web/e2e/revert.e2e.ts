@@ -197,7 +197,8 @@ test('amministrazione: «Storico» con annulla per evento e «Riporta il gruppo 
   const card = page.locator('.admin-group', { hasText: name });
   await expect(card.getByRole('heading', { level: 2 })).toContainText(`${name} bis`);
 
-  await card.getByRole('button', { name: 'Storico' }).click();
+  await card.getByRole('button', { name: 'Altre azioni' }).click();
+  await card.getByRole('button', { name: 'Storico', exact: true }).click();
   const rows = card.locator('.admin-history .events > li');
   await expect(rows).toHaveCount(8); // gruppo, 2 membri, Prima, Dopo, Zoe, modifica, rinomina
   await expect(rows.first()).toContainText('admin ha modificato il gruppo');

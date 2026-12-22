@@ -1,12 +1,14 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { Connectivity } from '../core/http/connectivity';
 import { Outbox } from '../core/offline/outbox';
 import { Icon } from './icon';
 
 /**
  * Riga sotto l'intestazione con i movimenti del gruppo scritti senza rete e non ancora inviati: quanti sono,
- * che non sono ancora nei saldi, e se qualcuno è stato rifiutato. Iniettando Outbox avvia anche l'invio
- * automatico finché si è dentro un gruppo.
+ * che non sono ancora nei saldi, e se qualcuno è stato rifiutato. Non ripete quello che si legge già altrove:
+ * tace dove si vede l'elenco «Da inviare» e, senza rete, lascia il conteggio all'avviso «Sei offline».
+ * Iniettando Outbox avvia anche l'invio automatico finché si è dentro un gruppo.
  */
 @Component({
   selector: 'app-outbox-status',
@@ -33,7 +35,10 @@ import { Icon } from './icon';
   `,
 })
 export class OutboxStatus {
+  /** È aperto l'elenco dei movimenti, con la sezione «Da inviare». */
+  readonly listShown = input(false);
   private readonly outbox = inject(Outbox);
-  protected readonly failed = computed(() => this.outbox.active().filter((i) => i.status === 'failed').length);
-  protected readonly waiting = computed(() => this.outbox.active().length);
+  private readonly offline = inject(Connectivity).offline;
+  protected readonly failed = computed(() => (this.listShown() ? 0 : this.outbox.active().filter((i) => i.status === 'failed').length));
+  protected readonly waiting = computed(() => (this.listShown() || this.offline() ? 0 : this.outbox.active().length));
 }

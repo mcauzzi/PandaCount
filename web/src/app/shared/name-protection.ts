@@ -8,6 +8,7 @@ import { Confirm, offlineHintText, Toasts, inputValue } from '../core/ui/ui';
 import { CopyLink, copyLink } from './copy-link';
 import { KeyRemover, removeKeyPrompt } from './key-removal';
 import { Icon } from './icon';
+import { QrCode } from './qr-code';
 import { DateTimePipe } from './pipes';
 
 /**
@@ -18,7 +19,7 @@ import { DateTimePipe } from './pipes';
 @Component({
   selector: 'app-name-protection',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon, DateTimePipe, CopyLink],
+  imports: [Icon, DateTimePipe, CopyLink, QrCode],
   template: `
     @if (session.self(); as me) {
       @if (!me.isProtected) {
@@ -106,6 +107,11 @@ import { DateTimePipe } from './pipes';
                 del gruppo. Vale una volta sola e scade dopo 7 giorni.
               </span>
             </div>
+            <app-qr-code [text]="url" [label]="qrLabel" />
+            <p class="muted small" i18n="@@shared.protection.linkHowTo">
+              Inquadra il codice con la fotocamera dell'altro dispositivo, oppure mandati il link e aprilo lì nel browser. Nell'app
+              installata su iPhone il link va incollato: nella pagina iniziale o in «Aggiungi un gruppo».
+            </p>
             <app-copy-link [url]="url" testId="personal-link" [copied]="copied">
               <span class="field__label" i18n="@@shared.protection.linkLabel">Link personale</span>
               @if (canShare) {
@@ -113,10 +119,6 @@ import { DateTimePipe } from './pipes';
               }
               <button type="button" class="btn btn--ghost" (click)="link.set(null)" i18n="@@shared.protection.hideLink">Nascondi</button>
             </app-copy-link>
-            <p class="muted small" i18n="@@shared.protection.linkHowTo">
-              Sull'altro dispositivo aprilo nel browser. Nell'app installata (per esempio su iPhone) incollalo nella pagina iniziale,
-              in «Incolla il link del gruppo».
-            </p>
           }
         </section>
       }
@@ -134,6 +136,7 @@ export class NameProtection {
   protected readonly value = inputValue;
   protected readonly canShare = typeof navigator.share === 'function';
   protected readonly copied = $localize`:@@shared.protection.copied:Link personale copiato negli appunti.`;
+  protected readonly qrLabel = $localize`:@@shared.protection.qrLabel:Codice QR del link personale`;
   protected readonly unnamedDevice = $localize`:@@shared.protection.unnamedDevice:Dispositivo senza nome`;
 
   protected readonly label = signal('');

@@ -139,6 +139,7 @@ test('valuta estera: anteprima del convertito, importo originale in elenco e det
   await page.getByRole('link', { name: 'Nuovo movimento' }).click();
   await page.getByLabel('Descrizione').fill('Hotel a New York');
   await page.getByLabel(/Importo/).fill('100');
+  await page.getByText('Altri dettagli').click();
   await expect(page.getByLabel('Valuta')).toHaveValue('EUR');
   await page.getByLabel('Valuta').fill('usd');
   await expect(page.getByLabel('Valuta')).toHaveValue('USD');
@@ -200,6 +201,7 @@ test('valuta estera: anteprima del convertito, importo originale in elenco e det
 
   // Un altro movimento in USD: il cambio parte dall'ultimo usato.
   await page.getByRole('link', { name: 'Nuovo movimento' }).click();
+  await page.getByText('Altri dettagli').click();
   await page.getByLabel('Valuta').fill('USD');
   await expect(page.getByLabel(/Cambio/)).toHaveValue('0,9225');
   await expect(page.getByText('Ultimo cambio usato per USD')).toBeVisible();
@@ -228,6 +230,12 @@ test('conflitto di modifica: «Ricarica» e «Sovrascrivi comunque» nel form, e
   await page.getByRole('button', { name: 'Salva modifiche' }).click();
   const alert = page.locator('.conflict');
   await expect(alert).toContainText('Qualcun altro ha modificato questo movimento');
+  // Chi l'ha cambiato (qui l'API senza un nome scelto) e le due versioni, solo per i campi diversi.
+  await expect(alert).toContainText('Ultima modifica: anonimo');
+  await expect(alert.getByRole('row', { name: /^Descrizione/ })).toContainText(
+    'Cena di AnnaCena (corretta da Bruno)',
+  );
+  await expect(alert.getByRole('row', { name: /^Data/ })).toHaveCount(0);
   // Il form non ha perso nulla e sul server c'è ancora la versione di Bruno.
   await expect(page.getByLabel('Descrizione')).toHaveValue('Cena di Anna');
   expect((await entries(g.token))[0].description).toBe('Cena (corretta da Bruno)');
@@ -286,6 +294,7 @@ test("amministrazione: la valuta del gruppo si corregge accanto a «Rinomina», 
   await page.getByRole('button', { name: 'Entra' }).click();
   const card = page.locator('.admin-group', { hasText: name });
   await expect(card).toContainText('· EUR ·');
+  await card.getByRole('button', { name: 'Altre azioni' }).click();
   await card.getByRole('button', { name: 'Valuta' }).click();
   await expect(card.getByRole('note')).toContainText('gli importi non vengono convertiti');
   await expect(card.getByLabel('Nuova valuta')).toHaveValue('EUR');

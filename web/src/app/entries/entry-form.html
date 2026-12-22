@@ -72,9 +72,7 @@
       </label>
     </div>
 
-    <app-currency-fields [currency]="currency" [touched]="touched()" />
-
-    <div class="grid-2">
+    <div [class.grid-2]="simpleTransfer()">
       <label class="field">
         <span class="field__label">{{ payerLabel() }}</span>
         <select class="input" [value]="paidById()" (change)="setPayer(value($event))" [attr.aria-invalid]="touched() && !paidById()">
@@ -98,25 +96,37 @@
             }
           </select>
         </label>
-      } @else {
-        <label class="field">
-          <span class="field__label" i18n="@@entries.form.category">Categoria <span class="muted">(facoltativa)</span></span>
-          <input class="input" list="categories" maxlength="100" [value]="category()" (input)="category.set(value($event))" />
-          <datalist id="categories">
-            @for (c of categories(); track c) {
-              <option [value]="c"></option>
-            }
-          </datalist>
-        </label>
       }
     </div>
+
+    <details class="more" [open]="moreOpen()" (toggle)="moreOpen.set(more.open)" #more>
+      <summary class="more__summary">
+        <app-icon name="chevronRight" />
+        <span i18n="@@entries.form.more">Altri dettagli</span>
+        <span class="more__hint">{{ moreHint() }}</span>
+      </summary>
+      <div class="more__body">
+        <app-currency-fields [currency]="currency" [touched]="touched()" />
+        @if (!simpleTransfer()) {
+          <label class="field">
+            <span class="field__label" i18n="@@entries.form.category">Categoria <span class="muted">(facoltativa)</span></span>
+            <input class="input" list="categories" maxlength="100" [value]="category()" (input)="category.set(value($event))" />
+            <datalist id="categories">
+              @for (c of categories(); track c) {
+                <option [value]="c"></option>
+              }
+            </datalist>
+          </label>
+        }
+      </div>
+    </details>
 
     @if (!simpleTransfer()) {
       <app-split-editor [split]="split" [legend]="sharesLabel()" [currency]="currency.display()" />
     }
 
-    @if (conflict()) {
-      <app-entry-conflict [disabled]="saving() || offline()" (reload)="reloadEntry()" (overwrite)="overwrite()" />
+    @if (conflict(); as c) {
+      <app-entry-conflict [mine]="mine()" [current]="c.current" [disabled]="saving() || offline()" (reload)="reloadEntry()" (overwrite)="overwrite()" />
     }
 
     @if (serverError()) {

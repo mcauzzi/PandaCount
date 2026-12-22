@@ -42,6 +42,8 @@ export class AdminPage {
   protected readonly newCurrency = signal('EUR');
   protected readonly renaming = signal<string | null>(null);
   protected readonly renameText = signal('');
+  /** Gruppi con «Altre azioni» aperto: da chiusi mostrano solo «Nuovo link», l'azione più frequente. */
+  protected readonly expanded = signal<ReadonlySet<string>>(new Set());
   protected readonly link = signal<{ name: string; url: string } | null>(null);
   /** Membri (con il numero di dispositivi che ne proteggono il nome) del gruppo aperto con "Nomi protetti". */
   protected readonly members = signal<{ groupId: string; list: AdminMember[] } | null>(null);
@@ -95,6 +97,14 @@ export class AdminPage {
     this.groups.set([]);
     this.link.set(null);
     this.members.set(null);
+    this.expanded.set(new Set());
+  }
+
+  protected toggleActions(g: AdminGroup): void {
+    const open = new Set(this.expanded());
+    if (!open.delete(g.id)) open.add(g.id);
+    else if (this.members()?.groupId === g.id) this.members.set(null);
+    this.expanded.set(open);
   }
 
   protected deviceCount(m: AdminMember): string {

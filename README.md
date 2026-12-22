@@ -36,14 +36,14 @@ Il riquadro di invito si chiude con «Non ora» e non viene riproposto su quel d
 l'app è già installata.
 
 **Senza rete** l'app si apre lo stesso e mostra i dati dell'ultimo aggiornamento: movimenti (tutti, con
-ricerca e filtri), saldi, rimborsi suggeriti, membri e le ultime 500 attività. In alto compare «Sei offline»
-con data e ora dell'ultimo aggiornamento. I saldi mostrati offline sono quelli calcolati dal server
+ricerca e filtri), saldi, rimborsi suggeriti, membri e le ultime 500 attività. In alto un solo avviso dice «Sei
+offline», con data e ora dell'ultimo aggiornamento e quanti movimenti aspettano di partire. I saldi mostrati offline sono quelli calcolati dal server
 all'ultimo aggiornamento. Con la rete, riportando l'app in primo piano i dati si aggiornano da soli se l'ultimo
 aggiornamento ha più di 90 secondi.
 
 **Movimenti nuovi senza rete.** Spese, rimborsi ed entrate si possono aggiungere anche offline, con tutte le
 modalità di divisione e la valuta estera. Il movimento resta sul dispositivo, in cima a Movimenti nella
-sezione «Da inviare» con l'etichetta «In attesa di invio», e in alto compare «N movimenti da inviare». Non
+sezione «Da inviare» con l'etichetta «In attesa di invio»; nelle altre pagine un avviso in alto dice quanti sono. Non
 entra nei saldi finché non arriva al server (la nota della sezione dice di quanto cambierà il proprio saldo).
 Finché non è partito si può aprire per correggerlo o scartarlo. I movimenti partono da soli, nell'ordine in
 cui sono stati scritti, quando torna la rete, quando si riapre l'app e quando la si riporta in primo piano;
@@ -91,7 +91,8 @@ passkey.
 - **Primo che arriva**: la prima protezione di un nome la fa chiunque abbia il link. Se un nome è stato
   protetto dalla persona sbagliata, lo azzera l'amministrazione (vedi sotto).
 - **Altro dispositivo**: «Usa il mio nome su un altro dispositivo» crea un **link personale**: il link del
-  gruppo con in coda il membro e una chiave monouso (`/g#<token>.<id membro>.<chiave>`). Aprendolo (o
+  gruppo con in coda il membro e una chiave monouso (`/g#<token>.<id membro>.<chiave>`), anche come codice QR
+  da inquadrare con l'altro dispositivo. Aprendolo (o
   incollandolo nella pagina di benvenuto dell'app installata, per esempio su iPhone) il dispositivo entra
   nel gruppo già con quel nome e registra una chiave tutta sua. Il link personale **vale una volta sola e
   scade dopo 7 giorni**; chi lo ha, finché vale, può usare il nome: va mandato solo a sé stessi. Ogni
@@ -101,7 +102,7 @@ passkey.
   rinomina, archivia o elimina, e ne cambia i [dati di pagamento](#dati-di-pagamento), solo chi lo usa. Tutto il resto resta com'è: tutti possono aggiungere e
   modificare i movimenti, anche quelli che riguardano un membro protetto.
 - **Dispositivo perso, dati del browser svuotati, nome protetto dalla persona sbagliata**: in
-  `/admin` → «Nomi protetti» → «Azzera la protezione». Il nome torna libero; i dispositivi che lo usavano
+  `/admin` → «Altre azioni» → «Nomi protetti» → «Azzera la protezione». Il nome torna libero; i dispositivi che lo usavano
   tornano a «Chi sei?» con un messaggio, alla prima richiesta.
 - **Nuovo link del gruppo**: rigenerare il link **non** azzera le protezioni. Le chiavi dei dispositivi
   restano valide con il link nuovo (chi lo apre su un dispositivo già protetto ritrova il proprio nome); i
@@ -154,7 +155,7 @@ anche un annullamento si può annullare.
   modificati restano, e vengono elencati) e toglie o archivia i membri che aveva creato e che restano senza
   movimenti. Le importazioni fatte con una versione precedente non registrano che cosa hanno creato: non si
   annullano in blocco (i singoli movimenti sì).
-- **Dall'amministrazione** (`/admin` → «Storico» nella scheda del gruppo): elenco di tutti gli eventi del
+- **Dall'amministrazione** (`/admin` → «Altre azioni» → «Storico» nella scheda del gruppo): elenco di tutti gli eventi del
   gruppo, «Annulla» per evento (anche rinomina, valuta e archiviazione del gruppo, e senza i vincoli dei nomi
   protetti) e **«Riporta il gruppo a una data»**: movimenti e membri tornano com'erano in quel momento. Si può
   scrivere data e ora oppure usare «Riporta il gruppo a qui» su un evento (lo stato subito dopo quell'evento).
@@ -401,12 +402,12 @@ secondo dispositivo rifiutato, link personale aperto e incollato, link già usat
 gruppo archiviato, rimozione dal dispositivo, risposta persa mentre si registra la chiave, link personale
 aperto su un dispositivo con una chiave che non vale più).
 `currency-concurrency.e2e.ts` copre le quote «Importi» precompilate, un movimento in valuta estera (creazione,
-dettaglio, elenco, modifica senza perdite), il conflitto di modifica con le due scelte e la valuta del
+dettaglio, elenco, modifica senza perdite), il conflitto di modifica con il confronto e le due scelte e la valuta del
 gruppo corretta dall'amministrazione. `payments.e2e.ts` copre i dati di pagamento: inseriti in «Membri» (con un
 IBAN sbagliato rifiutato), mostrati nei rimborsi suggeriti con «Copia IBAN» e il link PayPal, poi offline. `form-list.e2e.ts` copre il form non
-salvato, il rimborso tra due persone diverse e il ritorno all'elenco. `flows.e2e.ts` copre i miglioramenti di
+salvato, il rimborso tra due persone diverse e il ritorno all'elenco. `flows.e2e.ts` copre i flussi descritti in
 [`docs/flussi.md`](docs/flussi.md): link incollato da dentro l'app, link rigenerato senza perdere nome e coda, rimborsi, gruppo
-vuoto. Il progetto Playwright `mobile` (390×844, tocco) ripete il percorso principale, `form-list.e2e.ts` e `flows.e2e.ts`; tutto il resto gira solo con lo schermo del computer.
+vuoto, modulo corto sul telefono, codice QR del link personale. Il progetto Playwright `mobile` (390×844, tocco) ripete il percorso principale, `form-list.e2e.ts` e `flows.e2e.ts`; tutto il resto gira solo con lo schermo del computer.
 Ogni test fallisce con errori di console, eccezioni non gestite o violazioni della CSP. Gira contro l'API in
 ambiente Production che serve la build (in CI nel job `e2e`):
 
@@ -554,7 +555,8 @@ senza `expectedVersion`, di due richieste arrivate nello stesso istante ne passa
 - **Rimborso.** Chi dà e chi riceve sono sempre due persone diverse: scegliendo in «Da» chi era in «A» i due si
   scambiano.
 - **Uscire senza salvare.** Se hai scritto qualcosa, uscire dal form (anche con il tasto Indietro) chiede conferma.
-- **Valuta.** Il campo «Valuta» parte dalla valuta del gruppo. Scrivendo un altro codice di tre lettere
+- **Valuta.** Valuta e categoria stanno in «Altri dettagli», chiuso finché non servono e già aperto se il movimento
+  le ha. Il campo «Valuta» parte dalla valuta del gruppo. Scrivendo un altro codice di tre lettere
   (l'elenco propone quelli già usati nel gruppo) compare il campo «Cambio», precompilato con l'ultimo cambio
   usato per quella valuta, e sotto l'importo l'anteprima del totale convertito («= 46,13 €»). Importo e quote
   si scrivono nella valuta originale. In modifica il form ripropone importi originali, valuta e cambio
@@ -562,10 +564,12 @@ senza `expectedVersion`, di due richieste arrivate nello stesso istante ne passa
 - **Elenco e dettaglio** mostrano l'importo originale insieme a quello convertito («50,00 USD · 46,13 €»);
   lo storico elenca valuta originale, importo originale e cambio tra i campi modificati.
 - **Conflitti.** Se qualcun altro modifica il movimento mentre hai il form aperto, al salvataggio compare un
-  avviso con due scelte: «Ricarica (perdi le tue modifiche)» mette nel form il movimento com'è adesso;
-  «Sovrascrivi comunque» salva la tua versione sopra la sua. Nel frattempo quello che hai scritto resta nel
+  avviso che dice chi l'ha cambiato e mette a confronto, solo per i campi diversi, la tua versione e quella di
+  adesso. Le scelte sono due: «Ricarica (perdi le tue modifiche)» mette nel form il movimento com'è adesso;
+  «Sovrascrivi comunque» salva la tua versione sopra quella mostrata (se intanto è cambiata ancora, si torna a
+  scegliere). Nel frattempo quello che hai scritto resta nel
   form. Dal dettaglio, «Elimina» non elimina un movimento cambiato dopo che l'hai aperto: lo mostra aggiornato.
-- **Amministrazione.** In `/admin`, accanto a «Rinomina», «Valuta» corregge la valuta del gruppo, con l'avviso
+- **Amministrazione.** In `/admin`, sotto «Altre azioni» del gruppo, «Valuta» corregge la valuta del gruppo, con l'avviso
   che gli importi non vengono convertiti.
 
 ## Statistiche

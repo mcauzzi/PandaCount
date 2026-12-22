@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test';
 import { ADMIN_TOKEN, BASE_URL, enter, expect, listEntries, newGroup, test } from './helpers';
 
-// I miglioramenti di docs/flussi.md: link incollato da dentro l'app, rimborsi, gruppo vuoto, nome protetto.
+// Flussi d'uso di docs/flussi.md: link incollato da dentro l'app, rimborsi, gruppo vuoto, nome protetto,
+// modulo corto sul telefono e codice QR del link personale.
 
 async function rotate(name: string): Promise<string> {
   const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
@@ -187,4 +188,43 @@ test("aggiunta una spesa, l'avviso non copre «Nuovo»", async ({ page, isMobile
   expect(toast.y + toast.height).toBeLessThanOrEqual(fab.y);
   await page.locator('.fab').click();
   await page.waitForURL('**/movimenti/nuovo');
+});
+
+test('nuovo movimento: «Diviso tra» sta nella prima schermata, valuta e categoria in «Altri dettagli»', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, 'Conta lo spazio sul telefono.');
+  const g = await newGroup(`Modulo ${Date.now()}`, ['Anna', 'Bruno']);
+  await enter(page, g.linkPath, 'Anna');
+  await page.getByRole('link', { name: 'Nuovo movimento' }).click();
+  await expect(page.getByRole('group', { name: 'Diviso tra' })).toBeVisible();
+  const split = (await page.locator('.split__legend').boundingBox())!;
+  const footer = (await page.locator('.form__footer').boundingBox())!;
+  expect(split.y + split.height).toBeLessThanOrEqual(footer.y);
+
+  await expect(page.getByLabel(/^Categoria/)).toBeHidden();
+  await page.getByText('Altri dettagli').click();
+  await page.getByLabel(/^Categoria/).fill('Cibo');
+  await page.getByLabel('Descrizione').fill('Pane');
+  await page.getByLabel(/Importo/).fill('4');
+  await page.getByRole('button', { name: 'Aggiungi' }).click();
+  await page.waitForURL('**/movimenti');
+  // In modifica si riapre da solo: c'è già qualcosa dentro.
+  await page.locator('.entry').click();
+  await page.getByRole('link', { name: 'Modifica' }).click();
+  await expect(page.getByLabel(/^Categoria/)).toBeVisible();
+  await expect(page.getByLabel(/^Categoria/)).toHaveValue('Cibo');
+});
+
+test('link personale: il codice QR compare insieme al link', async ({ page }) => {
+  const g = await newGroup(`Codice ${Date.now()}`, ['Anna']);
+  await enter(page, g.linkPath, 'Anna');
+  await page.goto('/membri');
+  await page.getByRole('button', { name: 'Proteggi il mio nome su questo dispositivo' }).click();
+  await page.getByRole('button', { name: 'Usa il mio nome su un altro dispositivo' }).click();
+  await expect(page.getByTestId('personal-link')).toHaveValue(/#/);
+  await expect(page.getByRole('img', { name: 'Codice QR del link personale' })).toBeVisible();
+  await page.getByRole('button', { name: 'Nascondi' }).click();
+  await expect(page.getByRole('img', { name: 'Codice QR del link personale' })).toHaveCount(0);
 });
