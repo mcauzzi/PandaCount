@@ -122,6 +122,13 @@ import { PendingEntries } from './pending-entries';
           <p i18n="@@entries.list.empty">Non ci sono ancora movimenti.</p>
           @if (!session.readOnly()) {
             <p class="muted" i18n="@@entries.list.emptyHint">Aggiungi la prima spesa con il pulsante <strong>+</strong>, oppure importa da Tricount.</p>
+            <div class="empty__actions">
+              @if (session.activeMembers().length === 1) {
+                <a class="btn btn--ghost" routerLink="/membri" i18n="@@entries.list.emptyMembers"><app-icon name="group" /> Aggiungi gli altri</a>
+                <a class="btn btn--ghost" routerLink="/gruppo" i18n="@@entries.list.emptyInvite"><app-icon name="share" /> Invita con il link</a>
+              }
+              <a class="btn btn--ghost" routerLink="/importa" i18n="@@entries.list.emptyImport"><app-icon name="upload" /> Importa da Tricount</a>
+            </div>
           }
         }
       </div>

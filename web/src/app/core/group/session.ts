@@ -224,6 +224,7 @@ export class GroupSession {
   }
 
   switchTo(groupId: string): void {
+    if (this.devices.active()?.groupId !== groupId) this.toasts.dismissActions();
     this.devices.activate(groupId);
     this.loadedFor = null;
     // L'avviso di un nome rifiutato resta con il suo gruppo (in localStorage): si vede tornandoci.

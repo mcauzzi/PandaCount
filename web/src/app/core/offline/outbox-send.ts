@@ -87,7 +87,7 @@ export function failureFor(status: number, problem: ProblemBody): { failure: Pen
 }
 
 export function memberMessage(): string {
-  return $localize`:@@core.offline.outbox.member:Il nome con cui l'hai scritto è protetto e questo dispositivo non ne ha la chiave. Aprilo e salvalo di nuovo (verrà inviato con il nome che usi adesso), oppure scartalo.`;
+  return $localize`:@@core.offline.outbox.member:Il nome con cui l'hai scritto è protetto e questo dispositivo non ne ha la chiave. Puoi inviarlo con il nome che usi adesso, correggerlo o scartarlo.`;
 }
 
 export function conflictMessage(): string {

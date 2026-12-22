@@ -249,6 +249,7 @@ input[type='checkbox'] {
 }
 
 /* Campo del link da copiare con i suoi pulsanti (CopyLink): un blocco della pila che lo contiene. */
+app-paste-link,
 app-copy-link {
   display: block;
 }
@@ -594,6 +595,11 @@ app-theme-picker {
   background: var(--color-surface-2);
 }
 
+.menu__item--add {
+  color: var(--color-text);
+  text-decoration: none;
+}
+
 .menu__item[aria-current='true'] {
   font-weight: var(--font-weight-bold);
   color: var(--color-primary);
@@ -698,6 +704,13 @@ app-theme-picker {
 
 :root:has(.form__footer) .toasts {
   inset-block-end: calc(5.5rem + env(safe-area-inset-bottom));
+}
+
+/* Sul telefono sopra il pulsante flottante: aggiunta una spesa si può toccare subito «Nuovo». */
+@media (max-width: 51.99rem) {
+  :root:has(.fab) .toasts {
+    inset-block-end: calc(var(--tabbar-height) + var(--space-4) + var(--fab-size) + var(--space-3) + env(safe-area-inset-bottom));
+  }
 }
 
 @keyframes toast-in {

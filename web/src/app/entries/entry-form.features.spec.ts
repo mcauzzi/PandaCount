@@ -5,7 +5,7 @@ import { type Entry, GroupApi, type Member, type Schemas } from '../core/http/ap
 import { GroupSession } from '../core/group/session';
 import { Outbox } from '../core/offline/outbox';
 import type { PendingEntry } from '../core/offline/outbox-store';
-import { Confirm } from '../core/ui/ui';
+import { Confirm, Toasts } from '../core/ui/ui';
 import { UnsavedChanges } from '../core/ui/unsaved';
 import { EntryFormPage } from './entry-form';
 
@@ -56,6 +56,10 @@ function entry(over: Omit<Partial<Entry>, 'shares'> & { shares: Partial<Entry['s
 
 interface Options {
   members?: Member[];
+  /** Chi usa l'app (default: Anna); null = sta solo guardando. */
+  self?: Member | null;
+  /** Rimborso aperto da «Altro importo» in Saldi. */
+  transfer?: { da: string; a: string };
   /** Movimento da modificare (rotta movimenti/:id/modifica). */
   entry?: Entry;
   currencies?: Schemas['EntryCurrencyDto'][];
@@ -71,10 +75,10 @@ async function setup(options: Options = {}) {
     loadError: signal(''),
     members: membersSig,
     activeMembers: computed(() => membersSig().filter((m) => !m.isArchived)),
-    self: signal<Member | null>(null),
+    self: signal<Member | null>(options.self === undefined ? TRIO[0] : options.self),
     group: signal({ groupId: 'g1' }),
     memberName: (id: string) => membersSig().find((m) => m.id === id)?.name ?? '—',
-    memberId: signal<string | null>(null),
+    memberId: signal<string | null>(options.self === undefined ? A : (options.self?.id ?? null)),
     readOnly: signal(false),
     currency: signal('EUR'),
     refresh: vi.fn(() => Promise.resolve()),
@@ -110,6 +114,7 @@ async function setup(options: Options = {}) {
   const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
   const fixture = TestBed.createComponent(EntryFormPage);
   if (options.entry) fixture.componentRef.setInput('id', options.entry.id);
+  for (const [k, v] of Object.entries(options.transfer ?? {})) fixture.componentRef.setInput(k, v);
   const ui = new FormDriver(fixture);
   await ui.settle();
   return { fixture, ui, session, server, puts, posts, replies, gets, navigate };
@@ -953,5 +958,54 @@ describe('Form movimento: modifiche non salvate e risposte incerte', () => {
     answer({ error: { title: 'Dati non validi.' }, response: new Response(null, { status: 400 }) });
     await vi.waitFor(() => expect(add).toHaveBeenCalledOnce());
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('Form movimento: meno passaggi', () => {
+  const selects = (ui: FormDriver) => Array.from(ui.el.querySelectorAll<HTMLSelectElement>('select'));
+  const back = (ui: FormDriver) => ui.el.querySelector('a.back')?.getAttribute('href');
+
+  it('chi guarda soltanto deve scegliere chi ha pagato', async () => {
+    const { ui, posts } = await setup({ self: null });
+    expect(selects(ui)[0].selectedOptions[0].textContent).toBe('Scegli…');
+    await ui.setDescription('Pane');
+    await ui.setAmount('4');
+    await ui.submit();
+    expect(posts).toHaveLength(0);
+    expect(ui.el.textContent).toContain('Scegli chi ha pagato.');
+    selects(ui)[0].value = B;
+    selects(ui)[0].dispatchEvent(new Event('change'));
+    await ui.settle();
+    await ui.submit();
+    expect(posts[0].body.paidById).toBe(B);
+  });
+
+  it("aggiunto un movimento si torna all'elenco, con «Apri» nell'avviso", async () => {
+    const { ui, navigate } = await setup();
+    await ui.setDescription('Pane');
+    await ui.setAmount('4');
+    await ui.submit();
+    expect(navigate).toHaveBeenCalledWith(['/movimenti'], { replaceUrl: true });
+    const toast = TestBed.inject(Toasts).items().at(-1)!;
+    expect([toast.text, toast.action?.label]).toEqual(['Movimento aggiunto.', 'Apri']);
+    toast.action!.run();
+    expect(navigate).toHaveBeenLastCalledWith(['/movimenti', 'nuovo']);
+  });
+
+  it("«Altro importo» da Saldi: manca solo l'importo, poi si torna ai saldi", async () => {
+    const { ui, posts, navigate } = await setup({ transfer: { da: B, a: A } });
+    expect(selects(ui).map((s) => s.value)).toEqual([B, A]);
+    expect(back(ui)).toBe('/saldi');
+    expect(TestBed.inject(UnsavedChanges).has()).toBe(false);
+    await ui.setAmount('20');
+    await ui.submit();
+    expect(posts[0].body).toMatchObject({ type: 'transfer', description: 'Rimborso', paidById: B, totalCents: 2000, shares: [{ memberId: A }] });
+    expect(navigate).toHaveBeenCalledWith(['/saldi'], { replaceUrl: true });
+  });
+
+  it("persone sconosciute nell'indirizzo: il form resta quello normale", async () => {
+    const { ui } = await setup({ transfer: { da: 'x', a: A } });
+    expect(ui.el.querySelector('[aria-checked="true"]')?.textContent).toContain('Spesa');
+    expect(selects(ui)[0].value).toBe(A);
   });
 });

@@ -33,9 +33,9 @@ export default defineConfig({
       },
     },
     {
-      // Schermo di un telefono (Chromium, tocco): solo il percorso principale, form ed elenco, per non allungare la CI.
+      // Schermo di un telefono (Chromium, tocco): solo il percorso principale, form, elenco e flussi, per non allungare la CI.
       name: 'mobile',
-      testMatch: ['**/main.e2e.ts', '**/form-list.e2e.ts'],
+      testMatch: ['**/main.e2e.ts', '**/form-list.e2e.ts', '**/flows.e2e.ts'],
       use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 }, launchOptions },
     },
   ],

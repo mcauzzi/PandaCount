@@ -1,7 +1,11 @@
 # Flussi d'uso
 
-Come si usa PandaCount oggi, passo per passo, e dove si può migliorare. Analisi del 22 dicembre 2026 sul commit
+Come si usa PandaCount, passo per passo, e dove si può migliorare. Analisi del 22 dicembre 2026 sul commit
 `a16d719`.
+
+> **Stato.** M1, M2, M3, M4, M5, M6, M8 e M10 sono stati realizzati dopo l'analisi. Tabelle, diagrammi e descrizioni
+> qui sotto fotografano l'app **prima** di queste modifiche; che cosa è cambiato è in [Fatto](#fatto). Restano da fare M7,
+> M9, M11, M12 e M13.
 
 **Come è stata fatta.** Ogni flusso è stato percorso nell'app vera (API in Production, PostgreSQL) con Chromium in
 formato telefono, 390×844. I tocchi contati non comprendono la scrittura del testo. Non sono stati provati Safari né
@@ -230,6 +234,19 @@ stateDiagram-v2
 Con il link nuovo dello stesso gruppo restano nome scelto, chiave del nome e movimenti in coda. Rimuovendo il gruppo si
 perdono tutti e tre.
 
+## Fatto
+
+| Codice | Com'è adesso | Tocchi prima → dopo |
+| --- | --- | --- |
+| M1 | «Aggiungi un gruppo» nel menu dei gruppi e nella pagina Gruppo; campo per incollare in «Link non valido», dove nome, chiave e coda restano | impossibile → possibile |
+| M2 | Rimuovendo un gruppo si dice che si perde la chiave del nome protetto, sempre con conferma | |
+| M3 | «Invia come Anna» (o «Invia senza nome») al posto di «Riprova»; la nota non promette più un invio automatico | 2 → 1 |
+| M4 | «Altro importo» accanto a «Segna come pagato», «Annulla» nell'avviso | parziale 7 → 3, annullare 4 → 1 |
+| M5 | Aggiunta una spesa si torna all'elenco, con «Apri» nell'avviso, che non copre «Nuovo» | spesa successiva +2 → +1 |
+| M6 | Chi guarda soltanto deve scegliere chi ha pagato | |
+| M8 | «Importa da Tricount» è un pulsante anche in «Chi sei?» e nell'elenco vuoto; con un solo membro ci sono «Aggiungi gli altri» e «Invita con il link» | importare 3 → 1 |
+| M10 | «I tuoi rimborsi» subito sotto il proprio saldo, gli altri dopo l'elenco dei membri | |
+
 ## Miglioramenti
 
 In ordine di impatto. Lo sforzo è relativo: piccolo = pochi file, medio = più schermate.
@@ -289,7 +306,7 @@ comunque M1.
 
 ## Ordine proposto
 
-1. M1, M2 e M3: evitano perdite di dati e blocchi.
-2. M4, M5, M6, M8 e M10: poche righe ciascuno, si notano ogni giorno.
+1. M1, M2 e M3: evitano perdite di dati e blocchi. **Fatto.**
+2. M4, M5, M6, M8 e M10: poche righe ciascuno, si notano ogni giorno. **Fatto.**
 3. M7, M9 e M13: toccano le schermate principali, meglio con una prova su telefono.
 4. M11 e M12: utili, non urgenti.

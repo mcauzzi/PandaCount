@@ -153,6 +153,8 @@ jobs:
           ASPNETCORE_ENVIRONMENT: Production
           ASPNETCORE_URLS: http://127.0.0.1:8080
           ConnectionStrings__PandaCount: "Host=localhost;Port=5432;Database=pandacount_e2e;Username=postgres;Password=postgres"
+          # Alcuni test usano apposta link revocati e chiavi scadute, tutti dallo stesso indirizzo. Il limite lo provano i test del backend.
+          Access__FailedAttemptsPerMinute: "1000"
           TZ: Europe/Rome
         run: |
           export ASPNETCORE_WEBROOT="$GITHUB_WORKSPACE/web/dist/pandacount/browser"

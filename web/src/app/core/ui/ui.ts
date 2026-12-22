@@ -33,6 +33,11 @@ export class Toasts {
     this.show(messageOf(e, $localize`:@@core.ui.somethingWentWrong:Qualcosa è andato storto.`), 'error');
   }
 
+  /** Toglie gli avvisi con un pulsante («Annulla», «Apri»): cambiando gruppo agirebbero su quello sbagliato. */
+  dismissActions(): void {
+    this.items.update((list) => list.filter((t) => !t.action));
+  }
+
   dismiss(id: number): void {
     this.items.update((list) => list.filter((t) => t.id !== id));
   }

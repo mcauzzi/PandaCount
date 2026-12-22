@@ -5,6 +5,7 @@ import { type ExportKind, Exports } from '../core/http/exports';
 import { Connectivity } from '../core/http/connectivity';
 import { GroupSession } from '../core/group/session';
 import { Outbox } from '../core/offline/outbox';
+import { hasMemberKey, memberKeyLostWarning } from '../core/group/member-keys';
 import { pendingLostWarning } from '../core/offline/pending-entry';
 import { Confirm, Toasts } from '../core/ui/ui';
 import { copyLink } from '../shared/copy-link';
@@ -135,7 +136,7 @@ import { ThemePicker } from '../shared/theme-picker';
           </li>
         }
       </ul>
-      <p class="muted small" i18n="@@group.devices.addHint">Per aggiungere un gruppo apri il suo link su questo dispositivo.</p>
+      <a class="btn btn--ghost" routerLink="/aggiungi-gruppo" i18n="@@group.devices.add"><app-icon name="plus" /> Aggiungi un gruppo</a>
       <p class="muted small" i18n="@@group.devices.offlineData">
         I dati dell'ultimo aggiornamento restano su questo dispositivo, per vederli anche senza rete, finché non rimuovi il gruppo.
       </p>
@@ -201,7 +202,8 @@ export class GroupPage {
       title: $localize`:@@group.remove.confirmTitle:Rimuovere «${g.name}:name:» da questo dispositivo?`,
       message:
         $localize`:@@group.remove.confirmMessage:I dati salvati su questo dispositivo vengono eliminati. Il gruppo e i suoi dati restano sul server: per rientrare servirà di nuovo il link.` +
-        (pending ? ' ' + pendingLostWarning(pending) : ''),
+        (pending ? ' ' + pendingLostWarning(pending) : '') +
+        (hasMemberKey(g) ? ' ' + memberKeyLostWarning() : ''),
       confirmLabel: $localize`:@@group.remove.confirmLabel:Rimuovi`,
       danger: true,
     });
