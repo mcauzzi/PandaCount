@@ -67,7 +67,8 @@ export function namesText(names: readonly string[]): string {
  * questo dispositivo (segno salvato in localStorage, per gruppo). Gli eventi sono le ultime attività salvate
  * per l'uso offline: si rileggono a ogni sincronizzazione (OfflineSync, dopo ogni caricamento e ogni modifica),
  * quindi nessuna richiesta in più al server, e senza rete si vede quello che c'è sul dispositivo.
- * La prima volta che si apre un gruppo il segno parte dall'ultimo evento: niente valanga di novità.
+ * La prima volta che si apre un gruppo il segno parte dall'ultimo evento quando si risponde a «Chi sei?»: niente
+ * valanga di novità, e nemmeno quello che si è fatto prima di avere un nome (l'importazione in un gruppo vuoto).
  * Il segno avanza quando si apre la pagina Attività (`markSeen`) o con «Segna come viste».
  */
 @Injectable({ providedIn: 'root' })
@@ -116,7 +117,8 @@ export class News {
     // Prima visita del gruppo su questo dispositivo: il segno parte dall'ultimo evento.
     effect(() => {
       const saved = this.saved();
-      if (!saved) return;
+      const group = this.session.group();
+      if (!saved || group?.groupId !== saved.groupId || !group.whoChosen) return;
       untracked(() => {
         if (!this.markers()[saved.groupId]) this.setMarker(saved.groupId, saved.events[0] ? markerOf(saved.events[0]) : { id: 0, at: '' });
       });

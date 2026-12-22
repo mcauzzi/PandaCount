@@ -34,15 +34,18 @@ export function isAfter(ev: Pick<AuditEvent, 'id' | 'createdAt'>, marker: SeenMa
 /**
  * Eventi non ancora visti fatti da altri: dopo il segno e con un autore diverso dal membro scelto in "Chi sei?"
  * (`selfId`; con null, cioè "Sto solo guardando", contano tutti). Restano fuori anche gli eventi altrui che il
- * membro ha già annullato: se li ha annullati li ha visti. Senza segno (prima visita) non c'è niente di nuovo.
+ * membro ha già annullato: se li ha annullati li ha visti; e il proprio ingresso nel gruppo, che non ha autore perché
+ * chi si aggiunge da «Chi sei?» non ha ancora un nome. Senza segno (prima visita) non c'è niente di nuovo.
  */
 export function unseenEvents(events: readonly AuditEvent[], marker: SeenMarker | null, selfId: string | null): AuditEvent[] {
   if (!marker) return [];
   const self = selfId?.toLowerCase() ?? null;
   const mine = (ev: AuditEvent) => self !== null && ev.actorMemberId?.toLowerCase() === self;
+  const joined = (ev: AuditEvent) =>
+    self !== null && !ev.actorMemberId && ev.entityType === 'member' && ev.action === 'created' && ev.entityId?.toLowerCase() === self;
   const revertedByMe = new Set<number>();
   for (const ev of events) if (ev.revertsEventId != null && mine(ev)) revertedByMe.add(ev.revertsEventId);
-  return events.filter((ev) => isAfter(ev, marker) && !mine(ev) && !revertedByMe.has(ev.id));
+  return events.filter((ev) => isAfter(ev, marker) && !mine(ev) && !joined(ev) && !revertedByMe.has(ev.id));
 }
 
 /**

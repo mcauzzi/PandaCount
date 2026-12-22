@@ -120,10 +120,17 @@ export class EntryFormPage {
     return cents === null ? '' : formatCents(cents, this.session.currency());
   });
 
-  /** Membri attivi più gli archiviati già presenti nel movimento che si modifica. */
+  /** Chi dà e chi riceve nel rimborso aperto da Saldi; null se nell'indirizzo mancano o non sono del gruppo. */
+  private readonly suggested = computed(() => {
+    const [from, to] = [this.da(), this.a()];
+    const known = (id: string | undefined) => this.session.members().some((m) => m.id === id);
+    return from && to && from !== to && known(from) && known(to) ? { from, to } : null;
+  });
+  /** Membri attivi più gli archiviati già presenti nel movimento che si modifica o nel rimborso aperto da Saldi. */
   protected readonly members = computed<Member[]>(() => {
     const e = this.original() ?? this.pendingRequest();
-    const involved = new Set(e ? [e.paidById, ...e.shares.map((s) => s.memberId)] : []);
+    const s = this.suggested();
+    const involved = new Set(e ? [e.paidById, ...e.shares.map((x) => x.memberId)] : s ? [s.from, s.to] : []);
     return this.session.members().filter((m) => !m.isArchived || involved.has(m.id));
   });
   /**
@@ -229,7 +236,7 @@ export class EntryFormPage {
         // Chi guarda soltanto sceglie chi ha pagato: un nome già messo passerebbe inosservato.
         this.paidById.set(self && !self.isArchived ? self.id : '');
         this.split.state.set(Object.fromEntries(active.map((m) => [m.id, { on: true, amount: '', weight: 1 }])));
-        this.prefillTransfer(active);
+        this.prefillTransfer();
       }
       this.opened.set(draftFingerprint(this.draft()));
       this.ready.set(true);
@@ -238,13 +245,13 @@ export class EntryFormPage {
     }
   }
 
-  /** Rimborso aperto da Saldi: manca solo l'importo. Persone sconosciute o archiviate nell'indirizzo si ignorano. */
-  private prefillTransfer(active: Member[]): void {
-    const [from, to] = [this.da(), this.a()];
-    if (from === to || !active.some((m) => m.id === from) || !active.some((m) => m.id === to)) return;
+  /** Rimborso aperto da Saldi: manca solo l'importo. Anche chi è archiviato può avere un debito o un credito. */
+  private prefillTransfer(): void {
+    const s = this.suggested();
+    if (!s) return;
     this.setType('transfer');
-    this.paidById.set(from!);
-    this.transferTo.set(to!);
+    this.paidById.set(s.from);
+    this.transferTo.set(s.to);
   }
 
   private fill(e: Entry): void {

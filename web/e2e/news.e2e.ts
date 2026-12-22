@@ -156,3 +156,22 @@ test("novità: badge, avviso e segni nell'elenco; Attività le mostra e le segna
   await expect(page.locator('.news-banner')).toHaveCount(0);
   await context.setOffline(false);
 });
+
+test('chi si aggiunge da «Chi sei?» non trova il proprio ingresso tra le novità', async ({
+  page,
+}) => {
+  const g = await newGroup(`Ingresso e2e ${Date.now()}`, ['Bruno']);
+  await page.goto(g.linkPath);
+  await page.waitForURL('**/chi-sei');
+  await page.getByLabel('Non ci sei? Aggiungi il tuo nome').fill('Anna');
+  await page.getByRole('button', { name: 'Aggiungi', exact: true }).click();
+  await page.waitForURL('**/movimenti');
+  await markerSet(page);
+
+  // La spesa di Bruno arriva dopo: se conta solo quella, l'ingresso di Anna è stato letto e non è una novità.
+  const members = await api<Member[]>('/api/members', g.token, null);
+  const bruno = members.find((m) => m.name === 'Bruno')!;
+  await api('/api/entries', g.token, bruno, 'POST', expense('Cena', bruno, [bruno]));
+  await page.reload();
+  await expect(page.locator('.news-banner')).toContainText('1 novità da Bruno');
+});

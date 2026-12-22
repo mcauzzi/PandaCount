@@ -1239,6 +1239,16 @@ describe('Form movimento: meno passaggi', () => {
     expect(navigate).toHaveBeenCalledWith(['/saldi'], { replaceUrl: true });
   });
 
+  it('«Altro importo» con chi è archiviato e ha ancora un debito: si apre lo stesso il rimborso, non una spesa', async () => {
+    const members = TRIO.map((m) => (m.id === B ? { ...m, isArchived: true } : m));
+    const { ui, posts } = await setup({ members, transfer: { da: B, a: A } });
+    expect(ui.el.querySelector('[aria-checked="true"]')?.textContent).toContain('Rimborso');
+    expect(selects(ui).map((s) => s.value)).toEqual([B, A]);
+    await ui.setAmount('20');
+    await ui.submit();
+    expect(posts[0].body).toMatchObject({ type: 'transfer', paidById: B, totalCents: 2000, shares: [{ memberId: A }] });
+  });
+
   it("persone sconosciute nell'indirizzo: il form resta quello normale", async () => {
     const { ui } = await setup({ transfer: { da: 'x', a: A } });
     expect(ui.el.querySelector('[aria-checked="true"]')?.textContent).toContain('Spesa');

@@ -147,6 +147,34 @@ test('saldi: rimborso di un altro importo, e «Annulla» dopo «Segna come pagat
   await expect(mine).toContainText('25,00');
 });
 
+test('saldi: «Altro importo» con chi è archiviato apre il rimborso, non una spesa', async ({
+  page,
+}) => {
+  const g = await newGroup(`Archiviato ${Date.now()}`, ['Anna', 'Bruno']);
+  await enter(page, g.linkPath, 'Bruno');
+  await addExpense(page, 'Baita', '80');
+  const headers = { Authorization: `Bearer ${g.token}` };
+  const members = (await (await page.request.get('/api/members', { headers })).json()) as {
+    id: string;
+    name: string;
+  }[];
+  const anna = members.find((m) => m.name === 'Anna')!;
+  const archived = await page.request.put(`/api/members/${anna.id}`, {
+    headers,
+    data: { isArchived: true },
+  });
+  expect(archived.ok()).toBe(true);
+
+  await page.goto('/saldi');
+  const mine = page.getByTestId('my-settlements');
+  await mine.getByRole('link', { name: 'Altro importo: Anna a Bruno' }).click();
+  await page.getByLabel(/Importo/).fill('15');
+  await expect(page.locator('.remainder')).toContainText('Anna dà 15,00 € a Bruno');
+  await page.getByRole('button', { name: 'Aggiungi' }).click();
+  await page.waitForURL('**/saldi');
+  await expect(mine).toContainText('25,00');
+});
+
 test('gruppo vuoto: si importa prima di dire chi si è, e i nomi arrivano dal file', async ({
   page,
 }) => {
