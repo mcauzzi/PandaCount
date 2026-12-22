@@ -63,6 +63,8 @@ interface Options {
   /** Movimento da modificare (rotta movimenti/:id/modifica). */
   entry?: Entry;
   currencies?: Schemas['EntryCurrencyDto'][];
+  /** Cambio di riferimento dal server (default: non disponibile). */
+  reference?: (currency: string, date: string) => Partial<Schemas['ExchangeRateDto']> | Promise<Partial<Schemas['ExchangeRateDto']>>;
   /** Risposta al movimento nuovo (default: creato). */
   post?: () => Reply | Promise<Reply>;
 }
@@ -90,10 +92,17 @@ async function setup(options: Options = {}) {
   const posts: Call[] = [];
   const replies: { put: Reply[] } = { put: [] };
   const gets: string[] = [];
+  /** Cambi chiesti: "USD 2026-12-18". */
+  const rateCalls: string[] = [];
   const api = {
     client: {
-      GET: (path: string) => {
+      GET: async (path: string, init?: { params?: { query?: { currency: string; date: string } } }) => {
         gets.push(path);
+        if (path === '/api/exchange-rates') {
+          const { currency, date } = init!.params!.query!;
+          rateCalls.push(`${currency} ${date}`);
+          return ok({ currency, exchangeRate: null, rateDate: null, ...(await options.reference?.(currency, date)) });
+        }
         if (path === '/api/entries/currencies') return Promise.resolve(ok(options.currencies ?? []));
         if (path === '/api/entries/{id}') return Promise.resolve(server.down ? { error: {}, response: new Response(null, { status: 500 }) } : ok(server.entry));
         if (path === '/api/entries/{id}/history') return Promise.resolve(ok(server.history));
@@ -118,7 +127,7 @@ async function setup(options: Options = {}) {
   for (const [k, v] of Object.entries(options.transfer ?? {})) fixture.componentRef.setInput(k, v);
   const ui = new FormDriver(fixture);
   await ui.settle();
-  return { fixture, ui, session, server, puts, posts, replies, gets, navigate };
+  return { fixture, ui, session, server, puts, posts, replies, gets, rateCalls, navigate };
 }
 
 /** Usa il form come farebbe una persona: scrive nei campi e preme i pulsanti del DOM. */
@@ -144,16 +153,28 @@ class FormDriver {
     await this.settle();
   }
 
+  /** Come una persona: si può scegliere solo quello che c'è nell'elenco. */
+  private async choose(input: HTMLSelectElement | HTMLInputElement | null, value: string): Promise<void> {
+    if (!input) throw new Error('campo non trovato');
+    input.value = value;
+    if (input.value !== value) throw new Error(`«${value}» non è tra le scelte`);
+    input.dispatchEvent(new Event('change'));
+    await this.settle();
+  }
+
   private field(label: string): HTMLInputElement | null {
-    const labels = Array.from(this.el.querySelectorAll<HTMLLabelElement>('label.field'));
+    const labels = Array.from(this.el.querySelectorAll<HTMLElement>('.field'));
     return labels.find((l) => l.querySelector('.field__label')?.textContent?.trim().startsWith(label))?.querySelector('input') ?? null;
   }
 
   get amount(): HTMLInputElement | null {
     return this.field('Importo');
   }
-  get currency(): HTMLInputElement | null {
-    return this.field('Valuta');
+  get currency(): HTMLSelectElement | null {
+    return this.el.querySelector<HTMLSelectElement>('select[aria-label="Valuta"]');
+  }
+  get date(): HTMLInputElement | null {
+    return this.field('Data');
   }
   get rate(): HTMLInputElement | null {
     return this.field('Cambio');
@@ -163,7 +184,8 @@ class FormDriver {
   }
 
   setAmount = (v: string) => this.write(this.amount, v);
-  setCurrency = (v: string) => this.write(this.currency, v);
+  setCurrency = (v: string) => this.choose(this.currency, v);
+  setDate = (v: string) => this.choose(this.date, v);
   setRate = (v: string) => this.write(this.rate, v);
   setDescription = (v: string) => this.write(this.description, v);
 
@@ -707,29 +729,15 @@ describe('Form movimento: conflitto di modifica (409 entry_conflict)', () => {
 describe('Form movimento: «Altri dettagli»', () => {
   const shares = [{ memberId: A, amountCents: 1000 }];
 
-  it('chiuso per un movimento nuovo o senza valuta estera e categoria', async () => {
-    expect((await setup()).ui.more()).toEqual({ open: false, hint: 'valuta e categoria' });
+  it('chiuso per un movimento nuovo o senza categoria; in un rimborso non c\'è', async () => {
+    expect((await setup()).ui.more()).toEqual({ open: false, hint: 'categoria' });
     expect((await setup({ entry: entry({ totalCents: 1000, shares }) })).ui.more().open).toBe(false);
-    // In un rimborso c'è solo la valuta.
-    expect((await setup({ transfer: { da: A, a: B } })).ui.more()).toEqual({ open: false, hint: 'valuta' });
+    expect((await setup({ transfer: { da: A, a: B } })).ui.el.querySelector('details.more')).toBeNull();
   });
 
   it('aperto se è già compilato, con il riassunto', async () => {
     const { ui } = await setup({ entry: entry({ totalCents: 1000, category: 'Cibo', shares }) });
     expect(ui.more()).toEqual({ open: true, hint: 'Cibo' });
-    await ui.setCurrency('USD');
-    expect(ui.more().hint).toBe('USD · Cibo');
-  });
-
-  it('si apre se il salvataggio si ferma sulla valuta o sul cambio', async () => {
-    const { ui, posts } = await setup();
-    await ui.setDescription('Taxi');
-    await ui.setAmount('5');
-    await ui.setCurrency('USD');
-    expect(ui.more().open).toBe(false);
-    await ui.submit();
-    expect(posts).toHaveLength(0);
-    expect(ui.more().open).toBe(true);
   });
 });
 
@@ -750,9 +758,9 @@ describe('Form movimento: valuta estera', () => {
     const { ui, posts } = await setup();
     await ui.setDescription('Hotel');
     await ui.setAmount('50');
-    await ui.setCurrency('usd');
+    await ui.setCurrency('USD');
     expect(ui.currency?.value).toBe('USD');
-    expect(ui.text()).toContain('Importo (USD)');
+    expect(ui.el.querySelector('.currency-select__code')?.textContent).toBe('USD');
     expect(ui.text()).toContain('Cambio: 1 USD in EUR');
     await ui.setRate('0,9225');
     // 50,00 × 0,9225 = 46,125 → 46,13 (metà lontano da zero), come il server.
@@ -782,8 +790,10 @@ describe('Form movimento: valuta estera', () => {
         { currency: 'GBP', exchangeRate: 1.17 },
       ],
     });
-    const options = Array.from(ui.el.querySelectorAll<HTMLOptionElement>('datalist#currencies option')).map((o) => o.value);
-    expect(options).toEqual(['EUR', 'USD', 'GBP']);
+    const groups = Array.from(ui.currency!.querySelectorAll('optgroup')).map((g) => Array.from(g.querySelectorAll('option')).map((o) => o.value));
+    expect(groups[0]).toEqual(['EUR', 'USD', 'GBP']);
+    expect(groups[1]).toContain('CHF');
+    expect(groups[1]).not.toContain('USD');
     await ui.setCurrency('USD');
     expect(ui.rate?.value).toBe('0,9225');
     expect(ui.text()).toContain('Ultimo cambio usato per USD');
@@ -798,13 +808,10 @@ describe('Form movimento: valuta estera', () => {
     expect(ui.rate?.value).toBe('1,05');
   });
 
-  it('valuta o cambio non validi: messaggio e nessuna richiesta', async () => {
+  it('cambio non valido: messaggio e nessuna richiesta', async () => {
     const { ui, posts } = await setup();
     await ui.setDescription('Taxi');
     await ui.setAmount('10');
-    await ui.setCurrency('US');
-    await ui.submit();
-    expect(ui.text()).toContain('La valuta è un codice di tre lettere');
     await ui.setCurrency('USD');
     await ui.submit();
     expect(ui.text()).toContain('Scrivi il cambio');
@@ -828,20 +835,18 @@ describe('Form movimento: valuta estera', () => {
     expect(posts).toHaveLength(0);
   });
 
-  it('tornando alla valuta del gruppo (anche in minuscolo o vuota) il movimento è normale', async () => {
+  it('tornando alla valuta del gruppo il movimento è normale', async () => {
     const { ui, posts } = await setup();
     await ui.setDescription('Spesa');
     await ui.setAmount('10');
     await ui.setCurrency('USD');
     await ui.setRate('0,9');
-    await ui.setCurrency('eur');
+    await ui.setCurrency('EUR');
     expect(ui.rate).toBeNull();
     expect(ui.el.querySelector('[data-testid=converted]')).toBeNull();
     await ui.submit();
-    await ui.setCurrency('');
-    await ui.submit();
-    for (const p of posts) expect(p.body).not.toHaveProperty('originalCurrency');
-    expect(posts).toHaveLength(2);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].body).not.toHaveProperty('originalCurrency');
   });
 
   it('rimborso in valuta estera: la quota del destinatario è il totale originale', async () => {
@@ -850,7 +855,7 @@ describe('Form movimento: valuta estera', () => {
     await ui.setAmount('30');
     await ui.setCurrency('USD');
     await ui.setRate('0,5');
-    const to = Array.from(ui.el.querySelectorAll<HTMLSelectElement>('select')).at(-1)!;
+    const to = Array.from(ui.el.querySelectorAll<HTMLSelectElement>('select.input')).at(-1)!;
     to.value = B;
     to.dispatchEvent(new Event('change'));
     await ui.settle();
@@ -861,6 +866,75 @@ describe('Form movimento: valuta estera', () => {
       originalCurrency: 'USD',
       exchangeRate: 0.5,
       shares: [{ memberId: B, amountCents: 3000 }],
+    });
+  });
+
+  describe('cambio di riferimento', () => {
+    /** Il cambio dice da quale giorno viene: 0,8 + il giorno in centesimi. */
+    const byDay = (_: string, date: string) => ({ exchangeRate: Number(`0.8${date.slice(8)}`), rateDate: date });
+
+    it('scelta la valuta il cambio del giorno sostituisce l\'ultimo usato e segue la data', async () => {
+      const { ui, posts, rateCalls } = await setup({ currencies: [{ currency: 'USD', exchangeRate: 0.95 }], reference: byDay });
+      await ui.setDescription('Hotel');
+      await ui.setAmount('100');
+      await ui.setDate('2026-12-18');
+      expect(rateCalls).toEqual([]);
+      await ui.setCurrency('USD');
+      expect(ui.rate?.value).toBe('0,818');
+      expect(ui.text()).toContain('Cambio di riferimento del 18 dic 2026');
+      await ui.setDate('2026-12-15');
+      expect(ui.rate?.value).toBe('0,815');
+      expect(rateCalls).toEqual(['USD 2026-12-18', 'USD 2026-12-15']);
+      await ui.submit();
+      expect(posts[0].body).toMatchObject({ originalCurrency: 'USD', exchangeRate: 0.815, date: '2026-12-15' });
+    });
+
+    it('un cambio scritto a mano non si tocca, né cambiando data né valuta', async () => {
+      const { ui, rateCalls } = await setup({ reference: byDay });
+      await ui.setCurrency('USD');
+      await ui.setRate('0,9');
+      expect(ui.text()).not.toContain('Cambio di riferimento');
+      await ui.setDate('2026-12-15');
+      await ui.setCurrency('GBP');
+      expect(ui.rate?.value).toBe('0,9');
+      expect(rateCalls).toHaveLength(1);
+    });
+
+    it('se non è disponibile resta l\'ultimo cambio usato', async () => {
+      const { ui, rateCalls } = await setup({ currencies: [{ currency: 'USD', exchangeRate: 0.95 }], reference: () => Promise.reject(new Error('giù')) });
+      await ui.setCurrency('USD');
+      expect(rateCalls).toHaveLength(1);
+      expect(ui.rate?.value).toBe('0,95');
+      expect(ui.text()).toContain('Ultimo cambio usato per USD');
+    });
+
+    it('la risposta per una valuta non più scelta, o arrivata dopo aver scritto il cambio, si ignora', async () => {
+      const answers: Record<string, (r: Partial<Schemas['ExchangeRateDto']>) => void> = {};
+      const { ui } = await setup({ reference: (currency) => new Promise((resolve) => (answers[currency] = resolve)) });
+      await ui.setCurrency('USD');
+      expect(ui.text()).toContain('Cerco il cambio del giorno');
+      await ui.setCurrency('GBP');
+      answers['GBP']({ exchangeRate: 1.15, rateDate: '2026-12-18' });
+      await ui.settle();
+      answers['USD']({ exchangeRate: 0.85, rateDate: '2026-12-18' });
+      await ui.settle();
+      expect(ui.rate?.value).toBe('1,15');
+
+      await ui.setCurrency('CHF');
+      await ui.setRate('1,05');
+      answers['CHF']({ exchangeRate: 1.07, rateDate: '2026-12-18' });
+      await ui.settle();
+      expect(ui.rate?.value).toBe('1,05');
+    });
+
+    it('in modifica il cambio salvato resta, anche cambiando la data; cambiando valuta si cerca quello nuovo', async () => {
+      const saved = entry({ totalCents: 9225, originalCurrency: 'USD', originalTotalCents: 10000, exchangeRate: 0.9225, shares: [{ memberId: A, amountCents: 9225, originalAmountCents: 10000 }] });
+      const { ui, rateCalls } = await setup({ entry: saved, reference: byDay });
+      await ui.setDate('2026-12-15');
+      expect(ui.rate?.value).toBe('0,9225');
+      expect(rateCalls).toEqual([]);
+      await ui.setCurrency('GBP');
+      expect(ui.rate?.value).toBe('0,815');
     });
   });
 
@@ -1012,7 +1086,7 @@ describe('Form movimento: valuta estera', () => {
 });
 
 describe('Form movimento: rimborso tra due persone diverse', () => {
-  const selects = (ui: FormDriver) => Array.from(ui.el.querySelectorAll<HTMLSelectElement>('select')).slice(-2);
+  const selects = (ui: FormDriver) => Array.from(ui.el.querySelectorAll<HTMLSelectElement>('select.input')).slice(-2);
   const choose = async (ui: FormDriver, i: number, value: string) => {
     selects(ui)[i].value = value;
     selects(ui)[i].dispatchEvent(new Event('change'));
@@ -1088,7 +1162,7 @@ describe('Form movimento: modifiche non salvate e risposte incerte', () => {
 });
 
 describe('Form movimento: meno passaggi', () => {
-  const selects = (ui: FormDriver) => Array.from(ui.el.querySelectorAll<HTMLSelectElement>('select'));
+  const selects = (ui: FormDriver) => Array.from(ui.el.querySelectorAll<HTMLSelectElement>('select.input'));
   const back = (ui: FormDriver) => ui.el.querySelector('a.back')?.getAttribute('href');
 
   it('chi guarda soltanto deve scegliere chi ha pagato', async () => {

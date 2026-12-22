@@ -97,6 +97,11 @@ conversione di valuta (`SplitCalculator.ConvertTotal` e `Proportional`).
 l'anteprima del form: il cambio è un intero scalato di 10^8 (`BigInt`), mai un numero in virgola mobile, e i
 test (`currency.spec.ts`) passano tutti i vettori di `docs/currency-vectors.json`. Nell'API il cambio è un
 numero JSON: ha al massimo 15 cifre significative, quindi il giro client → server → client non lo cambia.
+Il cambio nel form ha un'origine (`CurrencyDraft` in `entries/currency-fields.ts`): salvato con il movimento, scritto a
+mano, ultimo usato nel gruppo o di riferimento (`GET /api/exchange-rates`). Il form sostituisce da solo soltanto gli
+ultimi due, e ignora le risposte arrivate dopo che valuta, data o cambio sono cambiati o che si è premuto «Aggiungi»: si
+salva sempre il cambio che si vede. Le valute da scegliere sono in `core/domain/currency-list.ts`.
+
 I movimenti senza `version` né campi della valuta si leggono come movimenti nella valuta del gruppo.
 
 ## CSP
@@ -177,7 +182,7 @@ ambiente Production che serve la build (in CI nel job `e2e`):
 (cd web && npm run build)
 ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS=http://127.0.0.1:8080 \
   ASPNETCORE_WEBROOT="$PWD/web/dist/pandacount/browser" Admin__Token=<almeno 32 caratteri> \
-  Access__FailedAttemptsPerMinute=1000 \
+  Access__FailedAttemptsPerMinute=1000 ExchangeRates__Enabled=false \
   ConnectionStrings__PandaCount="Host=...;Database=pandacount_e2e;..." dotnet run --no-launch-profile --project src/PandaCount.Api
 cd web && npx playwright install chromium   # una volta
 E2E_ADMIN_TOKEN=<lo stesso token> npm run e2e

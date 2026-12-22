@@ -11,6 +11,10 @@ namespace PandaCount.Api.Infrastructure;
 public static class RateLimits
 {
     public const string ImportExport = "import-export";
+    public const string ExchangeRates = "exchange-rates";
+
+    /// <summary>Cambi al minuto per token: bastano a chi compila un movimento e proteggono il servizio esterno.</summary>
+    private const int ExchangeRatesPerMinute = 60;
 
     public static IServiceCollection AddPandaCountRateLimiting(this IServiceCollection services)
     {
@@ -43,6 +47,14 @@ public static class RateLimits
                     QueueLimit = 0,
                 });
             });
+
+            // I cambi possono far partire una chiamata verso l'esterno.
+            o.AddPolicy(ExchangeRates, http => RateLimitPartition.GetFixedWindowLimiter(PartitionKey(http), _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = ExchangeRatesPerMinute,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
 
             o.OnRejected = async (ctx, ct) =>
             {

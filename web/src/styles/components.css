@@ -196,7 +196,8 @@
   flex: none;
 }
 
-select.input {
+select.input,
+.currency-select__code {
   appearance: none;
   padding-inline-end: var(--space-6);
   background-image:

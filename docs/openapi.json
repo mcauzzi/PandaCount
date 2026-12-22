@@ -2028,6 +2028,100 @@
         ]
       }
     },
+    "/api/exchange-rates": {
+      "get": {
+        "tags": [
+          "Movimenti"
+        ],
+        "summary": "Cambio di riferimento da proporre per una valuta estera in un giorno (exchangeRate null se non è disponibile).",
+        "operationId": "GetExchangeRate",
+        "parameters": [
+          {
+            "name": "currency",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "X-PandaCount-Member",
+            "in": "header",
+            "description": "Id del membro scelto in \"Chi sei?\": finisce come attore nello storico. Se manca l'attore è \"anonimo\".",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeRateDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LinkToken": [ ]
+          }
+        ]
+      }
+    },
     "/api/balances": {
       "get": {
         "tags": [
@@ -5421,6 +5515,33 @@
           "transfer",
           "income"
         ]
+      },
+      "ExchangeRateDto": {
+        "required": [
+          "currency",
+          "exchangeRate",
+          "rateDate"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "exchangeRate": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "rateDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          }
+        }
       },
       "GroupBackupDto": {
         "required": [

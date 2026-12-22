@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using PandaCount.Api.Services;
 
 namespace PandaCount.Api.Infrastructure;
@@ -9,6 +10,7 @@ public static class ServiceRegistration
     {
         services.Configure<AccessOptions>(config.GetSection("Access"));
         services.Configure<AdminOptions>(config.GetSection("Admin"));
+        services.Configure<ExchangeRateOptions>(config.GetSection(ExchangeRateOptions.Section));
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<FailedAccessLimiter>();
         services.AddSingleton<GroupTokenIndex>();
@@ -31,6 +33,18 @@ public static class ServiceRegistration
         services.AddScoped<RestoreService>();
         services.AddScoped<RevertService>();
         services.AddScoped<RevertToDateService>();
+        services.AddScoped<ExchangeRateService>();
+
+        // Unica chiamata verso l'esterno. Tempo e dimensione limitati: è un suggerimento, chi scrive non deve aspettare.
+        // Senza i log di HttpClient: i problemi li registra ExchangeRateService, senza l'indirizzo configurato.
+        services.AddHttpClient<FrankfurterClient>((sp, http) =>
+            {
+                http.BaseAddress = ExchangeRateOptions.ParseBaseUrl(sp.GetRequiredService<IOptions<ExchangeRateOptions>>().Value.BaseUrl);
+                http.Timeout = TimeSpan.FromSeconds(5);
+                http.MaxResponseContentBufferSize = 64 * 1024;
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("PandaCount");
+            })
+            .RemoveAllLoggers();
         return services;
     }
 }

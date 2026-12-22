@@ -30,6 +30,10 @@ public static class StartupInitializer
 
         if (string.IsNullOrWhiteSpace(config.GetConnectionString("PandaCount")))
             throw new InvalidOperationException("Manca la stringa di connessione ConnectionStrings__PandaCount.");
+
+        // Senza il valore nel messaggio: un indirizzo può contenere credenziali.
+        if (config["ExchangeRates:BaseUrl"] is { } ratesUrl && ExchangeRateOptions.ParseBaseUrl(ratesUrl) is null)
+            throw new InvalidOperationException("ExchangeRates__BaseUrl non è un indirizzo http o https valido.");
     }
 
     /// <summary>

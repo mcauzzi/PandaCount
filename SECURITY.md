@@ -48,6 +48,10 @@ PandaCount è esposto su internet e non ha account: chi ha il link di un gruppo 
   salvato con loro: l'invio usa il link salvato in quel momento, e la chiave del nome protetto letta al
   momento dell'invio. Ogni movimento ha un UUID casuale (`Idempotency-Key`) unico per gruppo: il server lo
   conserva per riconoscere i reinvii, non lo restituisce e non lo mette nel backup.
+- Chiamate verso l'esterno: una sola, dal server a Frankfurter (`ExchangeRates__BaseUrl`) per il cambio di riferimento.
+  Porta due codici di valuta di tre lettere e una data, niente dati del gruppo né del client; ha tempo e dimensione
+  massimi e un limite per token. L'indirizzo lo decide solo la configurazione. Si disattiva con
+  `ExchangeRates__Enabled=false`. Il browser non chiama mai altri siti (`connect-src 'self'`).
 - Storico `audit_events` append-only anche in database (trigger).
 - Nei log non finiscono token, header `Authorization`, chiavi dei nomi protetti né corpi delle richieste.
 - Pipeline: `npm ci` con `package-lock.json`, `npm audit` (soglia high), CodeQL per C# e TypeScript,

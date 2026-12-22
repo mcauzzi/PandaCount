@@ -25,14 +25,16 @@ public sealed class TestApp : WebApplicationFactory<Program>
     public const string DefaultConnection = "Host=localhost;Port=5432;Username=postgres;Password=postgres";
 
     private readonly Dictionary<string, string?> _settings;
+    private readonly Action<IServiceCollection>? _services;
 
     public string DatabaseName { get; } = "pandacount_test_" + Guid.NewGuid().ToString("N")[..12];
     public string ConnectionString { get; }
     public CapturingSink Logs { get; } = new();
 
-    public TestApp(Dictionary<string, string?>? settings = null, string environment = "Testing")
+    public TestApp(Dictionary<string, string?>? settings = null, string environment = "Testing", Action<IServiceCollection>? services = null)
     {
         Environment = environment;
+        _services = services;
         var baseCs = System.Environment.GetEnvironmentVariable("PANDACOUNT_TEST_CONNECTION") ?? DefaultConnection;
         ConnectionString = new NpgsqlConnectionStringBuilder(baseCs) { Database = DatabaseName }.ConnectionString;
         _settings = new Dictionary<string, string?>
@@ -44,6 +46,8 @@ public sealed class TestApp : WebApplicationFactory<Program>
             ["Access:RequestsPerMinutePerToken"] = "100000",
             ["Access:ImportExportPerMinute"] = "1000",
             ["Serilog:Json"] = "true",
+            // I test non chiamano servizi esterni: ExchangeRateTests ne simula uno.
+            ["ExchangeRates:Enabled"] = "false",
         };
         if (settings is not null)
             foreach (var (k, v) in settings) _settings[k] = v;
@@ -59,6 +63,7 @@ public sealed class TestApp : WebApplicationFactory<Program>
         {
             s.AddSingleton<ILogEventSink>(Logs);
             s.AddTransient<IStartupFilter, RemoteIpStartupFilter>();
+            _services?.Invoke(s);
         });
     }
 

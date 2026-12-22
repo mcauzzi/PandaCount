@@ -9,8 +9,8 @@ stesso processo. Un solo container, porta 8080.
 - Saldi, rimborsi suggeriti, storico di tutte le modifiche, import da Tricount, export JSON/CSV.
 - [Dati di pagamento](#dati-di-pagamento) facoltativi per membro (IBAN, PayPal.me, nota), mostrati sotto i
   rimborsi suggeriti con «Copia IBAN» e «Paga con PayPal».
-- [Movimenti in valuta estera](#valute-e-modifiche-contemporanee) convertiti nella valuta del gruppo con il
-  cambio indicato; le modifiche contemporanee allo stesso movimento non si sovrascrivono in silenzio.
+- [Movimenti in valuta estera](#valute-e-modifiche-contemporanee) convertiti nella valuta del gruppo, con il cambio
+  del giorno proposto da solo e sempre correggibile; le modifiche contemporanee allo stesso movimento non si sovrascrivono in silenzio.
 - Facoltativo, per chi vuole: [nome protetto](#proteggere-il-proprio-nome) da una chiave salvata sul dispositivo.
 
 Documentazione dell'API: [`docs/api.md`](docs/api.md) e [`docs/openapi.json`](docs/openapi.json).
@@ -295,6 +295,8 @@ Solo variabili d'ambiente (o `appsettings`).
 | `Access__FailedAttemptsPerMinute` | no | Tentativi con token sbagliato per IP al minuto (default 10), poi `429`. Oltre il limite i rifiuti non finiscono più nei log uno per uno: un solo avviso al minuto per IP. |
 | `Access__RequestsPerMinutePerToken` | no | Limite generale per token (default 600/min). |
 | `Access__ImportExportPerMinute` | no | Import ed export per token (default 20/min). |
+| `ExchangeRates__Enabled` | no | `false`: nessuna chiamata a servizi esterni; il form propone solo l'ultimo cambio usato nel gruppo (default `true`). |
+| `ExchangeRates__BaseUrl` | no | Indirizzo di [Frankfurter](https://frankfurter.dev), senza `/v2` (default `https://api.frankfurter.dev/`). Si può usare un'istanza propria, es. `http://frankfurter:8080/`. |
 | `OpenApi__Enabled` | no | Espone `/openapi/v1.json` anche fuori da Development (default no). |
 
 ### `Proxy__KnownNetworks`
@@ -366,8 +368,8 @@ sulla lettura di `ef_migrations` (che ancora non esiste) viene scartato: non è 
 **Valuta estera.** Saldi, quote e rimborsi sono sempre nella valuta del gruppo. Un movimento può però essere
 inserito in un'altra valuta (API: `originalCurrency` + `exchangeRate`, vedi [`docs/api.md`](docs/api.md#valuta-estera)):
 
-- il cambio lo indica chi inserisce il movimento (quante unità della valuta del gruppo vale 1 unità della
-  valuta originale, al massimo 8 decimali); PandaCount non scarica cambi da Internet;
+- il cambio dice quante unità della valuta del gruppo vale 1 unità della valuta originale, con al massimo 8 decimali.
+  Lo decide chi inserisce il movimento: il form propone quello di riferimento del giorno (vedi sotto);
 - il totale nella valuta del gruppo è `originale × cambio` arrotondato al centesimo (la metà si arrotonda
   lontano da zero), calcolato con decimali esatti, mai in virgola mobile;
 - le quote si calcolano nella valuta originale e si convertono in proporzione: la loro somma è sempre
@@ -375,6 +377,12 @@ inserito in un'altra valuta (API: `originalCurrency` + `exchangeRate`, vedi [`do
 - valuta, importi originali e cambio restano salvati con il movimento, nello storico e negli export;
 - **limite noto**: tutte le valute sono trattate con 2 decimali, anche quelle che non ne hanno (es. JPY:
   1.500 yen si scrivono 1.500,00) o ne hanno 3.
+
+**Cambio di riferimento.** Il server lo chiede a [Frankfurter](https://frankfurter.dev), un servizio gratuito e open
+source che raccoglie i cambi pubblicati dalle banche centrali. Manda solo le due valute e la data, mai dati del gruppo,
+e conserva la risposta nel database per tutti i gruppi. Per un giorno senza cambi (fine settimana, festivi) vale l'ultimo
+precedente; per una data futura, quello di oggi. Se il servizio non risponde, il server non può uscire su Internet o
+`ExchangeRates__Enabled` è `false`, il form propone l'ultimo cambio usato nel gruppo: salvare si può sempre.
 
 L'amministrazione può correggere la valuta di un gruppo (`PUT /api/admin/groups/{id}` con `currency`): cambia
 solo l'etichetta, **gli importi non vengono convertiti**. È rifiutata (`409`) se nel gruppo ci sono movimenti
@@ -397,12 +405,14 @@ senza `expectedVersion`, di due richieste arrivate nello stesso istante ne passa
 - **Rimborso.** Chi dà e chi riceve sono sempre due persone diverse: scegliendo in «Da» chi era in «A» i due si
   scambiano.
 - **Uscire senza salvare.** Se hai scritto qualcosa, uscire dal form (anche con il tasto Indietro) chiede conferma.
-- **Valuta.** Valuta e categoria stanno in «Altri dettagli», chiuso finché non servono e già aperto se il movimento
-  le ha. Il campo «Valuta» parte dalla valuta del gruppo. Scrivendo un altro codice di tre lettere
-  (l'elenco propone quelli già usati nel gruppo) compare il campo «Cambio», precompilato con l'ultimo cambio
-  usato per quella valuta, e sotto l'importo l'anteprima del totale convertito («= 46,13 €»). Importo e quote
-  si scrivono nella valuta originale. In modifica il form ripropone importi originali, valuta e cambio
-  salvati: salvare senza cambiare nulla non altera gli importi.
+- **Valuta.** Si sceglie accanto all'importo e parte da quella del gruppo; in cima all'elenco ci sono le valute già
+  usate nel gruppo. Con una valuta estera compare il campo «Cambio», già compilato con il cambio di riferimento del
+  giorno della spesa (o, se non è disponibile, con l'ultimo usato per quella valuta), e sotto l'importo l'anteprima del
+  totale convertito («= 46,13 €»). Il testo sotto il cambio dice da dove viene. Cambiando la data il cambio proposto si
+  aggiorna; uno scritto a mano non viene mai sostituito. Importo e quote si scrivono nella valuta originale. In modifica
+  il form ripropone importi originali, valuta e cambio salvati, anche se si cambia la data: salvare senza cambiare
+  nulla non altera gli importi.
+- **Categoria.** Sta in «Altri dettagli», chiuso finché non serve e già aperto se il movimento ne ha una.
 - **Elenco e dettaglio** mostrano l'importo originale insieme a quello convertito («50,00 USD · 46,13 €»);
   lo storico elenca valuta originale, importo originale e cambio tra i campi modificati.
 - **Conflitti.** Se qualcun altro modifica il movimento mentre hai il form aperto, al salvataggio compare un

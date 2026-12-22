@@ -105,7 +105,7 @@ e2e() {
     cd src/PandaCount.Api/bin/Release/net10.0 &&
       ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS="http://127.0.0.1:$port" \
         ASPNETCORE_WEBROOT="$root/web/dist/pandacount/browser" Admin__Token="$token" \
-        Access__FailedAttemptsPerMinute=1000 TZ=Europe/Rome \
+        Access__FailedAttemptsPerMinute=1000 ExchangeRates__Enabled=false TZ=Europe/Rome \
         ConnectionStrings__PandaCount="$pg;Database=pandacount_e2e" \
         exec dotnet PandaCount.Api.dll
   ) >"$api_log" 2>&1 &

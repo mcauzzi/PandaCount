@@ -44,18 +44,22 @@
     </label>
 
     <div class="grid-2">
-      <label class="field">
-        <span class="field__label" i18n="@@entries.form.amount">Importo ({{ currency.display() }})</span>
-        <input
-          class="input input--amount"
-          inputmode="decimal"
-          autocomplete="off"
-          placeholder="0,00"
-          [value]="amountText()"
-          (input)="setAmountText(value($event))"
-          [attr.aria-invalid]="touched() && totalCents() === null"
-          aria-describedby="amount-help"
-        />
+      <div class="field">
+        <label class="field__label" for="entry-amount" i18n="@@entries.form.amount">Importo</label>
+        <div class="amount-row">
+          <input
+            id="entry-amount"
+            class="input input--amount"
+            inputmode="decimal"
+            autocomplete="off"
+            placeholder="0,00"
+            [value]="amountText()"
+            (input)="setAmountText(value($event))"
+            [attr.aria-invalid]="touched() && totalCents() === null"
+            aria-describedby="amount-help"
+          />
+          <app-currency-select [currency]="currency" />
+        </div>
         <span id="amount-help" class="field__help" [class.field__help--error]="amountText() !== '' && totalCents() === null">
           @if (amountText() !== '' && amountError(); as err) {
             {{ err }}
@@ -65,12 +69,13 @@
             <ng-container i18n="@@entries.form.amountHelp">Es. 12,50</ng-container>
           }
         </span>
-      </label>
+      </div>
       <label class="field">
         <span class="field__label" i18n="@@entries.form.date">Data</span>
-        <input class="input" type="date" required [value]="date()" (change)="date.set(value($event))" />
+        <input class="input" type="date" required [value]="date()" (change)="setDate(value($event))" />
       </label>
     </div>
+    <app-rate-field [currency]="currency" [touched]="touched()" />
 
     <div [class.grid-2]="simpleTransfer()">
       <label class="field">
@@ -99,15 +104,14 @@
       }
     </div>
 
-    <details class="more" [open]="moreOpen()" (toggle)="moreOpen.set(more.open)" #more>
-      <summary class="more__summary">
-        <app-icon name="chevronRight" />
-        <span i18n="@@entries.form.more">Altri dettagli</span>
-        <span class="more__hint">{{ moreHint() }}</span>
-      </summary>
-      <div class="more__body">
-        <app-currency-fields [currency]="currency" [touched]="touched()" />
-        @if (!simpleTransfer()) {
+    @if (!simpleTransfer()) {
+      <details class="more" [open]="moreOpen()" (toggle)="moreOpen.set(more.open)" #more>
+        <summary class="more__summary">
+          <app-icon name="chevronRight" />
+          <span i18n="@@entries.form.more">Altri dettagli</span>
+          <span class="more__hint">{{ moreHint() }}</span>
+        </summary>
+        <div class="more__body">
           <label class="field">
             <span class="field__label" i18n="@@entries.form.category">Categoria <span class="muted">(facoltativa)</span></span>
             <input class="input" list="categories" maxlength="100" [value]="category()" (input)="category.set(value($event))" />
@@ -117,11 +121,9 @@
               }
             </datalist>
           </label>
-        }
-      </div>
-    </details>
+        </div>
+      </details>
 
-    @if (!simpleTransfer()) {
       <app-split-editor [split]="split" [legend]="sharesLabel()" [currency]="currency.display()" />
     }
 

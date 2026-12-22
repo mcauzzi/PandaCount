@@ -190,7 +190,7 @@ test("aggiunta una spesa, l'avviso non copre «Nuovo»", async ({ page, isMobile
   await page.waitForURL('**/movimenti/nuovo');
 });
 
-test('nuovo movimento: «Diviso tra» sta nella prima schermata, valuta e categoria in «Altri dettagli»', async ({
+test('nuovo movimento: «Diviso tra» sta nella prima schermata, categoria in «Altri dettagli»', async ({
   page,
   isMobile,
 }) => {

@@ -16,10 +16,13 @@ import { offlineHintText, type Toast, Toasts, inputValue, messageOf } from '../c
 import { UnsavedChanges } from '../core/ui/unsaved';
 import { Icon } from '../shared/icon';
 import { Radio } from '../shared/radio';
-import { CurrencyDraft, CurrencyFields } from './currency-fields';
+import { CurrencyDraft, CurrencySelect, RateField } from './currency-fields';
 import { type CurrentVersion, EntryConflict } from './entry-conflict';
 import { type EntryDraft, type EntryRequest, type FilledEntry, buildEntryRequest, draftFingerprint, entryRemainder, fillFromEntry, fillFromRequest } from './entry-request';
 import { SplitDraft, SplitEditor } from './split-editor';
+
+/** Attesa massima del cambio di riferimento: il server ne aspetta 5 dal servizio esterno. */
+const RATE_TIMEOUT_MS = 8_000;
 
 /** `code` del 409 quando il movimento è cambiato dopo l'apertura del form (ProblemCodes sul server). */
 export const ENTRY_CONFLICT = 'entry_conflict';
@@ -27,7 +30,7 @@ export const ENTRY_CONFLICT = 'entry_conflict';
 @Component({
   selector: 'app-entry-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, CurrencyFields, SplitEditor, EntryConflict, Radio],
+  imports: [RouterLink, Icon, CurrencySelect, RateField, SplitEditor, EntryConflict, Radio],
   templateUrl: './entry-form.html',
 })
 export class EntryFormPage {
@@ -98,7 +101,11 @@ export class EntryFormPage {
   protected readonly simpleTransfer = computed(() => this.type() === 'transfer' && !this.multiTransfer());
 
   /** Valuta (quella del gruppo o una estera) e cambio. */
-  protected readonly currency = new CurrencyDraft(this.session.currency);
+  protected readonly currency = new CurrencyDraft(this.session.currency, this.date, async (currency, date) => {
+    // Senza rete non si prova: resta l'ultimo cambio usato.
+    if (this.offline()) return null;
+    return withTimeout(RATE_TIMEOUT_MS, (signal) => unwrap(this.api.client.GET('/api/exchange-rates', { params: { query: { currency, date } }, signal })));
+  });
   /** Totale nella valuta del gruppo come lo calcolerà il server; null se non c'è valuta estera o manca un dato. */
   protected readonly convertedCents = computed(() => {
     const total = this.totalCents();
@@ -130,14 +137,9 @@ export class EntryFormPage {
     const names = missing.map((id) => item.names[id] ?? '—').join(', ');
     return $localize`:@@entries.form.pendingMissing:Non fanno più parte del gruppo: ${names}:names:. Il movimento è stato riaperto senza di loro: controlla chi ha pagato e la divisione prima di salvare.`;
   });
-  /** «Altri dettagli» (valuta e categoria): chiuso finché non c'è scritto qualcosa di diverso dal solito. */
+  /** «Altri dettagli» (la categoria): chiuso finché non è compilato. */
   protected readonly moreOpen = signal(false);
-  protected readonly moreHint = computed(() => {
-    const category = this.simpleTransfer() ? '' : this.category().trim();
-    const filled = [this.currency.foreign(), category].filter(Boolean).join(' · ');
-    if (filled) return filled;
-    return this.simpleTransfer() ? $localize`:@@entries.form.more.currency:valuta` : $localize`:@@entries.form.more.all:valuta e categoria`;
-  });
+  protected readonly moreHint = computed(() => this.category().trim() || $localize`:@@entries.form.more.category:categoria`);
   /** Modalità di divisione, partecipanti e loro quote. */
   protected readonly split = new SplitDraft(this.members, this.totalCents);
 
@@ -259,7 +261,12 @@ export class EntryFormPage {
     this.split.state.set(f.state);
     this.split.mode.set(f.mode);
     this.split.manualShares.set(f.manualShares);
-    this.moreOpen.set(!!this.currency.foreign() || (!this.simpleTransfer() && !!f.category));
+    this.moreOpen.set(!!f.category);
+  }
+
+  protected setDate(date: string): void {
+    this.date.set(date);
+    this.currency.dateChanged();
   }
 
   protected setAmountText(text: string): void {
@@ -386,9 +393,10 @@ export class EntryFormPage {
     const req = this.request(id ? (seen?.version ?? null) : null);
     if (typeof req === 'string') {
       this.serverError.set(req);
-      if (this.currency.error() || (this.currency.foreign() && !this.currency.rate())) this.moreOpen.set(true);
       return;
     }
+    // Si salva il cambio che si vede: se la ricerca risponde adesso non lo cambia più.
+    this.currency.keepRate();
     // Gruppo, membro, valuta e nomi di adesso: durante l'attesa si può passare a un'altra pagina o a un altro gruppo.
     const draft = this.saver.prepare(req);
     this.saving.set(true);
